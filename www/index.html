@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#050b07" />
+  <title>كاشف المعادن — DIY GOLD DETECTOR</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app-shell" id="appShell">
+    <header class="top-bar">
+      <div class="brand-row">
+        <div class="title-group">
+          <span id="modeBadgeIcon" class="mode-icon" aria-hidden="true"></span>
+          <h1 id="systemTitle">كاشف المعادن</h1>
+          <span id="liveBadge" class="live-badge hidden">تحليل مباشر • LIVE</span>
+        </div>
+        <button id="helpBtn" type="button" class="btn-mini" title="مساعدة">؟</button>
+      </div>
+      <p class="producer-tag">انتاج قناة DIY GOLD DETECTOR</p>
+
+      <nav id="navSystem1" class="nav-row">
+        <button type="button" class="btn-sub" data-switch-mode="visual">الكاشف المرئي</button>
+        <button type="button" class="btn-sub" data-switch-mode="tracking">التتبع الترددي</button>
+      </nav>
+
+      <nav id="navSystem2" class="nav-row hidden">
+        <button type="button" class="btn-sub" data-switch-mode="classic">النظام الأصلي</button>
+        <button type="button" class="btn-sub" data-switch-mode="tracking">التتبع الترددي</button>
+      </nav>
+
+      <div id="navSystem3" class="nav-row hidden">
+        <button type="button" id="toggleTrackingBtn" class="btn-primary">تشغيل</button>
+        <button type="button" class="btn-sub" data-switch-mode="classic">النظام الأصلي</button>
+        <button type="button" class="btn-sub" data-switch-mode="visual">الكاشف المرئي</button>
+      </div>
+
+      <div id="controlsSystem1" class="action-row">
+        <button type="button" id="toggleClassicBtn" class="btn-primary">تشغيل</button>
+        <button type="button" id="zeroClassicBtn" class="btn-sub" disabled>اعتماد التردد كصفر</button>
+      </div>
+    </header>
+
+    <section class="camera-stage" id="cameraStage">
+      <video id="cameraVideo" autoplay playsinline muted></video>
+      <div id="cameraFallback" class="camera-fallback">
+        <span id="cameraStatusText">متوقفة</span>
+      </div>
+
+      <div id="hudTopClassic" class="hud-top">
+        <div class="metric-line">
+          <span>التردد الحالي:</span>
+          <strong class="ltr-num"><span id="classicFreq">0.00</span> Hz</strong>
+        </div>
+        <div class="metric-line">
+          <span>المرجع:</span>
+          <strong id="classicRef" class="ltr-num">غير محدد</strong>
+        </div>
+        <div class="metric-line small-meta">
+          <span>الحالة: <b id="classicState">متوقف</b></span>
+          <span class="ltr-num" id="sampleRateInfo1">SR: -- | Nyq: --</span>
+        </div>
+        <div id="errorBanner1" class="error-banner hidden"></div>
+      </div>
+
+      <div id="hudTopVisual" class="hud-top visual-grid-hud hidden">
+        <div class="five-cols">
+          <div class="col-box"><span>القوة</span><strong class="ltr-num" id="visStrength">0%</strong></div>
+          <div class="col-box"><span>الثقة</span><strong class="ltr-num" id="visConfidence">0%</strong></div>
+          <div class="col-box"><span>العمق</span><strong class="ltr-num" id="visDepth">0.0m</strong></div>
+          <div class="col-box"><span>الحالي</span><strong class="ltr-num" id="visFreq">0.00</strong></div>
+          <div class="col-box"><span>المرجع</span><strong class="ltr-num" id="visRef">--</strong></div>
+        </div>
+        <div id="errorBanner2" class="error-banner hidden"></div>
+      </div>
+
+      <div id="hudTopTracking" class="hud-top hidden">
+        <div class="metric-line">
+          <span>التردد الحالي:</span>
+          <strong class="ltr-num"><span id="trackFreq">0.000</span> Hz</strong>
+        </div>
+        <div class="metric-line">
+          <span>التردد المرافق:</span>
+          <strong class="ltr-num" id="trackCompanion">--</strong>
+        </div>
+        <div id="errorBanner3" class="error-banner hidden"></div>
+      </div>
+
+      <div id="visualOverlay" class="visual-overlay hidden">
+        <div class="layers-legend">
+          <div class="layer-item"><i style="background:#38bdf8"></i> السطحية</div>
+          <div class="layer-item"><i style="background:#22c55e"></i> المتوسطة</div>
+          <div class="layer-item"><i style="background:#f59e0b"></i> العميقة</div>
+          <div class="layer-item"><i style="background:#ef4444"></i> المدى الأقصى</div>
+        </div>
+        <div id="lockBadge" class="lock-badge">بحث</div>
+        <svg id="domeSvg" viewBox="0 0 220 140" class="dome-svg" aria-hidden="true">
+          <ellipse cx="110" cy="112" rx="82" ry="18" class="ground-plane" />
+          <ellipse cx="110" cy="96" rx="68" ry="15" class="ground-plane" />
+          <ellipse cx="110" cy="80" rx="54" ry="12" class="ground-plane" />
+          <ellipse cx="110" cy="64" rx="40" ry="9" class="ground-plane" />
+          <g id="targetDomeGroup" opacity="0">
+            <path id="domeShell" d="M 55 95 A 55 45 0 0 1 165 95" fill="none" stroke="#22c55e" stroke-width="2" />
+            <ellipse id="domeRing" cx="110" cy="95" rx="55" ry="14" fill="none" stroke="#22c55e" stroke-width="1.5" />
+          </g>
+        </svg>
+      </div>
+
+      <div id="trackingOverlay" class="tracking-overlay hidden">
+        <div class="crosshair">+</div>
+        <div id="jumpShape" class="jump-shape hidden">
+          <div class="jump-ring"></div>
+          <div class="jump-center"></div>
+        </div>
+      </div>
+
+      <div id="hudBottomClassic" class="hud-bottom">
+        <div class="diff-row">
+          <span id="classicSign" class="sign-tag">--</span>
+          <strong id="classicDiff" class="big-diff ltr-num">0.00</strong>
+          <span id="classicClass" class="class-tag">متوقف</span>
+        </div>
+        <div class="bipolar-bar">
+          <div class="bar-center-line"></div>
+          <div id="classicToleranceZone" class="tolerance-zone"></div>
+          <div id="classicBarFill" class="bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="hudBottomVisual" class="hud-bottom hidden">
+        <div class="diff-row">
+          <span id="visClass" class="class-tag">متوقف</span>
+          <strong id="visDiff" class="big-diff ltr-num">0.00</strong>
+          <span id="visDepthSub" class="small-meta ltr-num">0.0m</span>
+          <span id="visLockText" class="lock-mini hidden">LOCKED</span>
+        </div>
+      </div>
+
+      <div id="hudBottomTracking" class="hud-bottom hidden">
+        <div class="small-meta">مقدار القفزة اللحظية</div>
+        <div class="diff-row">
+          <strong id="trackJumpVal" class="big-diff ltr-num">0.000 Hz</strong>
+          <span id="trackClass" class="class-tag">متوقف</span>
+        </div>
+        <div class="bipolar-bar">
+          <div class="bar-center-line"></div>
+          <div id="trackBarFill" class="bar-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="toolsSystem1" class="tools-panel">
+      <div class="btn-pair">
+        <button type="button" class="btn-tool open-band-modal">نطاق التردد</button>
+        <button type="button" class="btn-tool open-yt-btn">قناتي على يوتيوب</button>
+      </div>
+
+      <label class="slider-row">
+        <span>السماحية: <b class="ltr-num" id="tolValText">0.50 Hz</b></span>
+        <input id="tolSlider" type="range" min="0" max="50" step="0.1" value="0.5" />
+      </label>
+
+      <label class="slider-row">
+        <span>نطاق الشريط: <b class="ltr-num" id="spanValText">50 Hz</b></span>
+        <input id="spanSlider" type="range" min="1" max="1000" step="1" value="50" />
+      </label>
+
+      <label class="slider-row">
+        <span>سرعة الاستجابة: <b class="ltr-num" id="smoothValText">0.30</b></span>
+        <input id="smoothSlider" type="range" min="0.05" max="1" step="0.05" value="0.3" />
+      </label>
+
+      <div class="toggle-row">
+        <label><input type="checkbox" id="soundToggle1" /> نغمة التنبيه الصوتية</label>
+        <label><input type="checkbox" id="vibToggle1" /> اهتزاز</label>
+      </div>
+    </section>
+
+    <section id="toolsSystem2" class="tools-panel hidden">
+      <label class="slider-row">
+        <span>السماحية: <b class="ltr-num" id="tolVisText">0.50 Hz</b></span>
+        <input id="tolVisSlider" type="range" min="0" max="50" step="0.1" value="0.5" />
+      </label>
+      <div class="btn-pair">
+        <button type="button" id="zeroVisualBtn" class="btn-sub" disabled>تصفير</button>
+        <button type="button" id="toggleVisualBtn" class="btn-primary">تشغيل</button>
+      </div>
+      <div class="btn-pair">
+        <button type="button" class="btn-tool open-band-modal">نطاق التردد</button>
+        <button type="button" class="btn-tool open-yt-btn">قناة يوتيوب</button>
+      </div>
+    </section>
+
+    <section id="toolsSystem3" class="tools-panel hidden">
+      <label class="slider-row">
+        <span>سماحية للتتبع: <b class="ltr-num" id="trackTolLabel">0.500 Hz</b></span>
+        <input id="trackTolSlider" type="range" min="0" max="50" step="0.001" value="0.5" />
+      </label>
+      <label class="exact-row">
+        <span>إدخال دقيق (0.001):</span>
+        <input id="trackTolInput" type="number" min="0" max="50" step="0.001" value="0.500" class="ltr-num" />
+      </label>
+      <label class="slider-row">
+        <span>نطاق شريط القفزة: <b class="ltr-num" id="trackSpanLabel">50 Hz</b></span>
+        <input id="trackSpanSlider" type="range" min="1" max="1000" step="1" value="50" />
+      </label>
+      <div class="toggle-row">
+        <label><input type="checkbox" id="soundToggle3" /> نغمة التنبيه</label>
+        <label><input type="checkbox" id="vibToggle3" /> الاهتزاز</label>
+      </div>
+      <div class="small-meta ltr-num" id="sampleRateInfo3">معدل العينات: --</div>
+      <div class="btn-pair">
+        <button type="button" class="btn-tool open-band-modal">نطاق التردد</button>
+        <button type="button" class="btn-tool open-yt-btn">قناة يوتيوب</button>
+      </div>
+    </section>
+
+    <div id="bandModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="bandModalTitle">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="bandModalTitle">منطقة العمل الترددي</h2>
+          <button type="button" id="closeBandModal" class="btn-mini">✕</button>
+        </div>
+        <label class="toggle-row">
+          <input type="checkbox" id="bandEnabledInput" />
+          <span>تفعيل نطاق التردد</span>
+        </label>
+        <label class="field-col">
+          <span>من — هرتز</span>
+          <input type="number" id="bandMinInput" min="1" step="1" value="14500" class="ltr-num" />
+        </label>
+        <label class="field-col">
+          <span>إلى — هرتز</span>
+          <input type="number" id="bandMaxInput" min="2" step="1" value="15000" class="ltr-num" />
+        </label>
+        <div id="bandWarning" class="error-banner hidden"></div>
+        <button type="button" id="saveBandBtn" class="btn-primary full-w">حفظ النطاق</button>
+      </div>
+    </div>
+
+    <div id="infoModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="infoModalTitle">تنبيه</h2>
+          <button type="button" id="closeInfoModal" class="btn-mini">✕</button>
+        </div>
+        <p id="infoModalBody" class="modal-body"></p>
+      </div>
+    </div>
+
+    <aside id="floatingAnnouncement" class="floating-banner hidden" aria-live="polite">
+      <button type="button" id="dismissAnnouncementBtn" class="dismiss-btn" aria-label="إغلاق">×</button>
+      <a id="announcementLink" href="#" target="_blank" rel="noopener noreferrer" class="announcement-content">
+        <img id="announcementThumb" src="" alt="" class="announcement-thumb hidden" />
+        <span id="announcementText" class="announcement-text"></span>
+      </a>
+    </aside>
+  </main>
+
+  <script src="audio-engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
