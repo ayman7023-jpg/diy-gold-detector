@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة الإدارة (/admin) — DIY GOLD DETECTOR</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .admin-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-thin);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .admin-tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .admin-tabs button {
+      flex: 1;
+    }
+    .tab-active {
+      background: var(--accent-green) !important;
+      color: #041208 !important;
+    }
+    .input-dark, .textarea-dark {
+      width: 100%;
+      background: #06100a;
+      color: var(--text-primary);
+      border: 1px solid var(--border-thin);
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+      font-size: 0.78rem;
+      font-family: inherit;
+    }
+    .textarea-dark {
+      min-height: 76px;
+      resize: vertical;
+    }
+    .code-diff {
+      background: #030805;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: var(--radius-sm);
+      padding: 8px;
+      font-size: 0.7rem;
+      max-height: 210px;
+      overflow: auto;
+      white-space: pre-wrap;
+      direction: ltr;
+      text-align: left;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .stat-card {
+      background: #07130c;
+      border: 1px solid var(--border-thin);
+      border-radius: var(--radius-sm);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .stat-card span {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+    }
+    .stat-card strong {
+      font-size: 1rem;
+      color: var(--accent-green);
+    }
+    .status-note {
+      font-size: 0.74rem;
+      color: #fde68a;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="top-bar">
+      <div class="brand-row">
+        <h1>لوحة الإدارة (/admin)</h1>
+        <button type="button" id="logoutBtn" class="btn-mini hidden" title="خروج">✕</button>
+      </div>
+      <p class="producer-tag">انتاج قناة DIY GOLD DETECTOR</p>
+    </header>
+
+    <!-- شاشة الدخول (تظهر فقط إذا قمت بإنشاء رقم سري وتخزينه) -->
+    <section id="loginPanel" class="admin-box hidden">
+      <label class="field-col">
+        <span>الرقم السري للوحة الإدارة</span>
+        <input type="password" id="adminKeyInput" class="input-dark ltr-num" placeholder="أدخل الرقم السري" autocomplete="current-password" />
+      </label>
+      <button type="button" id="loginBtn" class="btn-primary full-w">دخول إلى لوحة الإدارة</button>
+      <div id="loginMsg" class="status-note"></div>
+    </section>
+
+    <!-- محتوى اللوحة -->
+    <section id="dashboardPanel" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+      <!-- إدارة الرقم السري من داخل اللوحة -->
+      <div class="admin-box">
+        <div class="metric-line">
+          <span>حالة حماية اللوحة:</span>
+          <strong id="lockStateLabel" class="class-positive">مفتوحة (بدون رقم سري)</strong>
+        </div>
+        <div class="btn-pair">
+          <input type="password" id="newPasscodeInput" class="input-dark ltr-num" placeholder="اكتب رقماً سرياً جديداً" />
+          <button type="button" id="savePasscodeBtn" class="btn-primary" style="flex:0 0 110px;">حفظ القفل</button>
+        </div>
+        <button type="button" id="clearPasscodeBtn" class="btn-sub hidden">إلغاء الرقم السري (فتح بدون قفل)</button>
+        <div id="passcodeStatus" class="status-note"></div>
+      </div>
+
+      <div class="admin-tabs">
+        <button type="button" id="tabAnnouncement" class="tab-active">الرسالة المنبثقة</button>
+        <button type="button" id="tabStats">الإحصاءات</button>
+        <button type="button" id="tabGemini">التعديل عبر Gemini</button>
+      </div>
+
+      <!-- تبويب 1: الرسالة المنبثقة -->
+      <div id="panelAnnouncement" class="admin-box">
+        <label class="toggle-row">
+          <input type="checkbox" id="msgEnabled" />
+          <span>تفعيل ظهور الرسالة العائمة للزوار</span>
+        </label>
+        <label class="field-col">
+          <span>معرّف الرسالة (عند تغييره تظهر للزوار الذين أغلقوا السابقة)</span>
+          <input type="text" id="msgId" class="input-dark ltr-num" placeholder="مثال: msg-2026-12-10" />
+        </label>
+        <label class="field-col">
+          <span>نص الرسالة</span>
+          <textarea id="msgText" class="textarea-dark" placeholder="اكتب نص الرسالة الظاهرة أسفل الشاشة"></textarea>
+        </label>
+        <label class="field-col">
+          <span>رابط صورة مصغرة (اختياري)</span>
+          <input type="url" id="msgThumb" class="input-dark ltr-num" placeholder="https://..." />
+        </label>
+        <label class="field-col">
+          <span>رابط يوتيوب أو موقع (اختياري)</span>
+          <input type="url" id="msgUrl" class="input-dark ltr-num" placeholder="https://youtube.com/..." />
+        </label>
+        <button type="button" id="saveAnnouncementBtn" class="btn-primary full-w">حفظ الرسالة في ANNOUNCEMENTS_KV</button>
+        <div id="announcementStatus" class="status-note"></div>
+      </div>
+
+      <!-- تبويب 2: الإحصاءات -->
+      <div id="panelStats" class="admin-box hidden">
+        <div class="stats-grid">
+          <div class="stat-card"><span>1. فتح التطبيق</span><strong class="ltr-num" id="statAppOpen">0</strong></div>
+          <div class="stat-card"><span>2. تثبيت التطبيق</span><strong class="ltr-num" id="statAppInstalled">0</strong></div>
+          <div class="stat-card"><span>3. بدء القياس</span><strong class="ltr-num" id="statMeasureStart">0</strong></div>
+          <div class="stat-card"><span>4. نقر قناة يوتيوب</span><strong class="ltr-num" id="statYtClick">0</strong></div>
+        </div>
+        <div class="small-meta ltr-num" id="statBreakdown">أصلي: 0 | مرئي: 0 | تتبع: 0</div>
+        <button type="button" id="refreshStatsBtn" class="btn-sub full-w">تحديث الإحصاءات</button>
+      </div>
+
+      <!-- تبويب 3: التعديل عبر Gemini -->
+      <div id="panelGemini" class="admin-box hidden">
+        <label class="field-col">
+          <span>مسار الملف في المستودع (مثال: www/app.js)</span>
+          <input type="text" id="geminiFilePath" class="input-dark ltr-num" placeholder="www/app.js" />
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="geminiAutoFind" checked />
+          <span>البحث التلقائي عن الملف المناسب عند ترك المسار فارغاً أو تقريبياً</span>
+        </label>
+        <label class="field-col">
+          <span>وصف التعديل أو الدردشة مع Gemini</span>
+          <textarea id="geminiPrompt" class="textarea-dark" placeholder="صف التعديل المطلوب بوضوح أو اسأل استفساراً برمجياً..."></textarea>
+        </label>
+        <button type="button" id="askGeminiBtn" class="btn-primary full-w">إرسال إلى Gemini وتوليد المسودة</button>
+        <div id="geminiQuestionBox" class="error-banner hidden"></div>
+        <div id="geminiStatus" class="status-note"></div>
+
+        <div id="draftPreviewWrap" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+          <div class="small-meta ltr-num">الملف المستهدف: <b id="draftTargetPath"></b></div>
+          <div class="small-meta">الكود المقترح للمقارنة والمراجعة:</div>
+          <pre id="draftCodeView" class="code-diff"></pre>
+          <div class="btn-pair">
+            <button type="button" id="approvePushBtn" class="btn-primary">اعتماد ورفع إلى GitHub</button>
+            <button type="button" id="discardDraftBtn" class="btn-sub">إلغاء المسودة</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="admin.js"></script>
+</body>
+</html>
