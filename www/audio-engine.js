@@ -11,8 +11,8 @@ class AudioFrequencyEngine {
     this.sampleRate = 0;
     this.nyquist = 0;
 
-    // موازنة بين الدقة وخفة المعالجة على الهواتف
-    this.windowSize = 8192;
+    // نافذة أصغر (4096) لتخفيف الحمل على معالج الهاتف وتسريع الاستجابة
+    this.windowSize = 4096;
     this.hopSize = 4096;
     this.ringBuffer = new Float32Array(this.windowSize);
     this.cleanedBuffer = new Float32Array(this.windowSize);
@@ -29,8 +29,8 @@ class AudioFrequencyEngine {
       maxHz: 15000
     };
 
-    // حساسية أعلى لالتقاط الإشارات المنخفضة
-    this.minSignalRms = 0.0008;
+    // حساسية عالية لالتقاط الإشارات المنخفضة بسرعة
+    this.minSignalRms = 0.0006;
     this.trackedFreq = null;
     this.onAnalysis = null;
     this.onError = null;
@@ -136,13 +136,13 @@ class AudioFrequencyEngine {
     const targetHz = Math.max(150, Math.min(3500, baseFreq + shift));
 
     const now = this.audioCtx.currentTime;
-    this.beepOsc.frequency.setTargetAtTime(targetHz, now, 0.015);
+    this.beepOsc.frequency.setTargetAtTime(targetHz, now, 0.012);
     this.beepGain.gain.setTargetAtTime(0.08, now, 0.01);
   }
 
   silenceTone() {
     if (this.beepGain && this.audioCtx) {
-      this.beepGain.gain.setTargetAtTime(0, this.audioCtx.currentTime, 0.015);
+      this.beepGain.gain.setTargetAtTime(0, this.audioCtx.currentTime, 0.012);
     }
   }
 
@@ -190,8 +190,7 @@ class AudioFrequencyEngine {
 
     this.samplesSinceLastHop += len;
     if (this.samplesSinceLastHop >= this.hopSize) {
-      // معالجة أحدث نافذة فقط لتفادي تراكم الإطارات عند انشغال المعالج
-      this.samplesSinceLastHop %= this.hopSize;
+      this.samplesSinceLastHop = 0;
       const result = this.analyzeWindow({ useZeroCrossing: true });
       if (typeof this.onAnalysis === 'function') {
         this.onAnalysis(result);
@@ -203,7 +202,6 @@ class AudioFrequencyEngine {
     const useZeroCrossing = Boolean(options.useZeroCrossing);
     const N = this.windowSize;
 
-    // إزالة المركبة المستمرة (DC) وحساب RMS باستخدام مصفوفة معاد استخدامها
     let sum = 0;
     for (let i = 0; i < N; i++) sum += this.ringBuffer[i];
     const mean = sum / N;
@@ -229,7 +227,7 @@ class AudioFrequencyEngine {
     }
 
     let minF = 25;
-    let maxF = Math.min(this.nyquist - 1, 22000);
+    let maxF = Math.min(this.nyquist - 1, 20000);
 
     if (this.bandConfig.enabled) {
       minF = Math.max(1, this.bandConfig.minHz);
@@ -247,8 +245,7 @@ class AudioFrequencyEngine {
       }
     }
 
-    // مسح سريع للعثور على القمة ثم تحسين محلي دقيق حولها فقط
-    const coarseStep = this.bandConfig.enabled ? 0.5 : 2.0;
+    const coarseStep = this.bandConfig.enabled ? 0.5 : 4.0;
     let bestFreq = null;
     let bestMag = 0;
 
@@ -274,7 +271,7 @@ class AudioFrequencyEngine {
 
     let refinedFreq = bestFreq;
     const fineSpan = this.bandConfig.enabled ? 1.0 : coarseStep;
-    const fineStep = this.bandConfig.enabled ? 0.05 : 0.1;
+    const fineStep = this.bandConfig.enabled ? 0.05 : 0.25;
     const fineStart = Math.max(minF, bestFreq - fineSpan);
     const fineEnd = Math.min(maxF, bestFreq + fineSpan);
     let fineBestMag = bestMag;
@@ -297,7 +294,7 @@ class AudioFrequencyEngine {
     if (this.trackedFreq === null) {
       this.trackedFreq = refinedFreq;
     } else {
-      const alpha = this.bandConfig.enabled ? 0.65 : 0.55;
+      const alpha = this.bandConfig.enabled ? 0.75 : 0.65;
       this.trackedFreq = this.trackedFreq + alpha * (refinedFreq - this.trackedFreq);
     }
 
