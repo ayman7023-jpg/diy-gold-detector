@@ -1,0 +1,355 @@
+class AudioFrequencyEngine {
+  constructor() {
+    this.audioCtx = null;
+    this.mediaStream = null;
+    this.sourceNode = null;
+    this.processorNode = null;
+    this.beepOsc = null;
+    this.beepGain = null;
+
+    this.isRunning = false;
+    this.sampleRate = 0;
+    this.nyquist = 0;
+
+    this.windowSize = 16384;
+    this.hopSize = 2048;
+    this.ringBuffer = new Float32Array(this.windowSize);
+    this.samplesSinceLastHop = 0;
+    this.hannWindow = new Float32Array(this.windowSize);
+    for (let i = 0; i < this.windowSize; i++) {
+      this.hannWindow[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (this.windowSize - 1)));
+    }
+
+    this.bandConfig = {
+      enabled: false,
+      minHz: 14500,
+      maxHz: 15000
+    };
+
+    this.minSignalRms = 0.0025;
+    this.trackedFreq = null;
+    this.onAnalysis = null;
+    this.onError = null;
+  }
+
+  setBandConfig(config) {
+    this.bandConfig = {
+      enabled: Boolean(config.enabled),
+      minHz: Number(config.minHz) || 14500,
+      maxHz: Number(config.maxHz) || 15000
+    };
+    this.trackedFreq = null;
+  }
+
+  resetTracker() {
+    this.trackedFreq = null;
+  }
+
+  async start(onAnalysis, onError) {
+    if (this.isRunning) return;
+    this.onAnalysis = onAnalysis;
+    this.onError = onError;
+
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AudioContextClass) {
+        throw new Error('المتصفح أو الجهاز لا يدعم الوصول إلى مدخل الصوت.');
+      }
+
+      const audioConstraints = {
+        channelCount: { ideal: 1 },
+        echoCancellation: { ideal: false },
+        noiseSuppression: { ideal: false },
+        autoGainControl: { ideal: false },
+        sampleRate: { ideal: 48000 }
+      };
+
+      this.mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: false
+      });
+
+      this.audioCtx = new AudioContextClass();
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume();
+      }
+
+      this.sampleRate = this.audioCtx.sampleRate || 48000;
+      this.nyquist = this.sampleRate / 2;
+
+      this.ringBuffer.fill(0);
+      this.samplesSinceLastHop = 0;
+      this.trackedFreq = null;
+
+      this.sourceNode = this.audioCtx.createMediaStreamSource(this.mediaStream);
+      this.processorNode = this.audioCtx.createScriptProcessor(this.hopSize, 1, 1);
+
+      this.processorNode.onaudioprocess = (event) => {
+        if (!this.isRunning) return;
+        const input = event.inputBuffer.getChannelData(0);
+        this.pushSamples(input);
+      };
+
+      this.sourceNode.connect(this.processorNode);
+      this.processorNode.connect(this.audioCtx.destination);
+
+      this.setupToneGenerator();
+      this.isRunning = true;
+    } catch (err) {
+      this.stop();
+      if (typeof this.onError === 'function') {
+        this.onError(err && err.message ? err.message : 'تعذر تشغيل مدخل الصوت.');
+      }
+    }
+  }
+
+  setupToneGenerator() {
+    if (!this.audioCtx) return;
+    try {
+      this.beepOsc = this.audioCtx.createOscillator();
+      this.beepGain = this.audioCtx.createGain();
+      this.beepOsc.type = 'sine';
+      this.beepOsc.frequency.value = 600;
+      this.beepGain.gain.value = 0;
+      this.beepOsc.connect(this.beepGain);
+      this.beepGain.connect(this.audioCtx.destination);
+      this.beepOsc.start();
+    } catch (_) {
+      this.beepOsc = null;
+      this.beepGain = null;
+    }
+  }
+
+  playAlertTone(enabled, signedDiff, spanHz) {
+    if (!enabled || !this.beepOsc || !this.beepGain || !this.audioCtx) {
+      this.silenceTone();
+      return;
+    }
+    const norm = Math.min(1, Math.abs(signedDiff) / Math.max(1, spanHz));
+    const baseFreq = signedDiff >= 0 ? 1100 : 420;
+    const shift = signedDiff >= 0 ? norm * 2200 : -norm * 250;
+    const targetHz = Math.max(150, Math.min(3500, baseFreq + shift));
+
+    const now = this.audioCtx.currentTime;
+    this.beepOsc.frequency.setTargetAtTime(targetHz, now, 0.02);
+    this.beepGain.gain.setTargetAtTime(0.08, now, 0.015);
+  }
+
+  silenceTone() {
+    if (this.beepGain && this.audioCtx) {
+      this.beepGain.gain.setTargetAtTime(0, this.audioCtx.currentTime, 0.02);
+    }
+  }
+
+  stop() {
+    this.isRunning = false;
+    this.silenceTone();
+
+    if (this.beepOsc) {
+      try { this.beepOsc.stop(); } catch (_) {}
+      try { this.beepOsc.disconnect(); } catch (_) {}
+      this.beepOsc = null;
+    }
+    if (this.beepGain) {
+      try { this.beepGain.disconnect(); } catch (_) {}
+      this.beepGain = null;
+    }
+    if (this.processorNode) {
+      try { this.processorNode.disconnect(); } catch (_) {}
+      this.processorNode.onaudioprocess = null;
+      this.processorNode = null;
+    }
+    if (this.sourceNode) {
+      try { this.sourceNode.disconnect(); } catch (_) {}
+      this.sourceNode = null;
+    }
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach((t) => t.stop());
+      this.mediaStream = null;
+    }
+    if (this.audioCtx) {
+      this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+    }
+    this.trackedFreq = null;
+  }
+
+  pushSamples(chunk) {
+    const len = chunk.length;
+    if (len >= this.windowSize) {
+      this.ringBuffer.set(chunk.subarray(len - this.windowSize));
+    } else {
+      this.ringBuffer.copyWithin(0, len);
+      this.ringBuffer.set(chunk, this.windowSize - len);
+    }
+
+    this.samplesSinceLastHop += len;
+    while (this.samplesSinceLastHop >= this.hopSize) {
+      this.samplesSinceLastHop -= this.hopSize;
+      const result = this.analyzeWindow({ useZeroCrossing: true });
+      if (typeof this.onAnalysis === 'function') {
+        this.onAnalysis(result);
+      }
+    }
+  }
+
+  analyzeWindow(options = {}) {
+    const useZeroCrossing = Boolean(options.useZeroCrossing);
+    const N = this.windowSize;
+
+    // إزالة المركبة المستمرة (DC) وحساب RMS
+    let sum = 0;
+    for (let i = 0; i < N; i++) sum += this.ringBuffer[i];
+    const mean = sum / N;
+
+    let sqSum = 0;
+    const cleaned = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const v = this.ringBuffer[i] - mean;
+      cleaned[i] = v;
+      sqSum += v * v;
+    }
+
+    const rms = Math.sqrt(sqSum / N);
+    if (rms < this.minSignalRms) {
+      this.trackedFreq = null;
+      return {
+        hasSignal: false,
+        frequency: null,
+        rawSpectralFreq: null,
+        rms,
+        sampleRate: this.sampleRate,
+        nyquist: this.nyquist
+      };
+    }
+
+    // تحديد مجال البحث (إزالة الضوضاء المنخفضة تحت 25Hz أو تطبيق نطاق التردد المحدد)
+    let minF = 25;
+    let maxF = Math.min(this.nyquist - 1, 22000);
+
+    if (this.bandConfig.enabled) {
+      minF = Math.max(1, this.bandConfig.minHz);
+      maxF = Math.min(this.nyquist, this.bandConfig.maxHz);
+      if (minF >= maxF || minF >= this.nyquist) {
+        return {
+          hasSignal: false,
+          frequency: null,
+          rawSpectralFreq: null,
+          rms,
+          sampleRate: this.sampleRate,
+          nyquist: this.nyquist,
+          outOfNyquist: true
+        };
+      }
+    }
+
+    // مسح طيفي دقيق باستخدام Goertzel على نافذة Hann
+    const stepHz = this.bandConfig.enabled ? 0.5 : 1.0;
+    let bestFreq = null;
+    let bestMag = 0;
+
+    for (let f = minF; f <= maxF; f += stepHz) {
+      const mag = this.goertzelHannMagnitude(cleaned, f, this.sampleRate);
+      if (mag > bestMag) {
+        bestMag = mag;
+        bestFreq = f;
+      }
+    }
+
+    if (bestFreq === null || bestMag <= 1e-6) {
+      this.trackedFreq = null;
+      return {
+        hasSignal: false,
+        frequency: null,
+        rawSpectralFreq: null,
+        rms,
+        sampleRate: this.sampleRate,
+        nyquist: this.nyquist
+      };
+    }
+
+    // تحسين محلي حول القمة الطيفية
+    let refinedFreq = bestFreq;
+    const fineStart = Math.max(minF, bestFreq - stepHz);
+    const fineEnd = Math.min(maxF, bestFreq + stepHz);
+    let fineBestMag = bestMag;
+    for (let f = fineStart; f <= fineEnd; f += 0.05) {
+      const m = this.goertzelHannMagnitude(cleaned, f, this.sampleRate);
+      if (m > fineBestMag) {
+        fineBestMag = m;
+        refinedFreq = f;
+      }
+    }
+
+    // تحسين عبور الصفر للنظامين الأول والثاني فقط (وليس للتتبع الترددي)
+    if (useZeroCrossing && !this.bandConfig.enabled) {
+      const zcFreq = this.estimateZeroCrossingFreq(cleaned, refinedFreq, this.sampleRate);
+      if (zcFreq && Math.abs(zcFreq - refinedFreq) < 12) {
+        refinedFreq = zcFreq;
+      }
+    }
+
+    // تتبع التردد وتقليل التقلب
+    if (this.trackedFreq === null) {
+      this.trackedFreq = refinedFreq;
+    } else {
+      const alpha = this.bandConfig.enabled ? 0.45 : 0.35;
+      this.trackedFreq = this.trackedFreq + alpha * (refinedFreq - this.trackedFreq);
+    }
+
+    return {
+      hasSignal: true,
+      frequency: this.trackedFreq,
+      rawSpectralFreq: refinedFreq,
+      rms,
+      sampleRate: this.sampleRate,
+      nyquist: this.nyquist
+    };
+  }
+
+  goertzelHannMagnitude(samples, targetFreq, sampleRate) {
+    const N = samples.length;
+    const omega = (2 * Math.PI * targetFreq) / sampleRate;
+    const coeff = 2 * Math.cos(omega);
+    let q0 = 0;
+    let q1 = 0;
+    let q2 = 0;
+
+    for (let i = 0; i < N; i++) {
+      const x = samples[i] * this.hannWindow[i];
+      q0 = coeff * q1 - q2 + x;
+      q2 = q1;
+      q1 = q0;
+    }
+
+    const real = q1 - q2 * Math.cos(omega);
+    const imag = q1 * Math.sin(omega);
+    return Math.sqrt(real * real + imag * imag);
+  }
+
+  estimateZeroCrossingFreq(samples, approxFreq, sampleRate) {
+    if (approxFreq <= 0) return null;
+    const expectedPeriodSamples = sampleRate / approxFreq;
+    let crossings = 0;
+    let firstIdx = -1;
+    let lastIdx = -1;
+
+    for (let i = 1; i < samples.length; i++) {
+      if (samples[i - 1] < 0 && samples[i] >= 0) {
+        const frac = (0 - samples[i - 1]) / ((samples[i] - samples[i - 1]) || 1);
+        const exactIdx = (i - 1) + frac;
+        if (firstIdx < 0) firstIdx = exactIdx;
+        lastIdx = exactIdx;
+        crossings++;
+      }
+    }
+
+    if (crossings >= 3 && lastIdx > firstIdx) {
+      const avgPeriod = (lastIdx - firstIdx) / (crossings - 1);
+      if (Math.abs(avgPeriod - expectedPeriodSamples) < expectedPeriodSamples * 0.25) {
+        return sampleRate / avgPeriod;
+      }
+    }
+    return null;
+  }
+}
