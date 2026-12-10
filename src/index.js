@@ -1,36 +1,238 @@
-import { onRequestGet as announcementsGet, onRequestPost as announcementsPost } from '../functions/api/announcements.js';
-import { onRequestGet as statsGet, onRequestPost as statsPost } from '../functions/api/stats.js';
-import { onRequestGet as authGet, onRequestPost as authPost } from '../functions/api/admin-auth.js';
-import { onRequestPost as geminiPost } from '../functions/api/gemini-edit.js';
+const PROTECTED_PREFIXES = ['functions/', '.github/', '.env', 'src/'];
+const PROTECTED_EXACT = new Set([
+  'wrangler.toml',
+  'www/admin.html',
+  'www/admin.js'
+]);
+
+function isProtectedPath(filePath) {
+  const clean = String(filePath || '').replace(/^\/+/, '').trim();
+  if (!clean) return true;
+  if (PROTECTED_EXACT.has(clean)) return true;
+  return PROTECTED_PREFIXES.some((prefix) => clean.startsWith(prefix));
+}
+
+function guessTargetFile(prompt, requestedPath) {
+  const cleanReq = String(requestedPath || '').replace(/^\/+/, '').trim();
+  if (cleanReq) return cleanReq;
+  const p = String(prompt || '').toLowerCase();
+  if (p.includes('css') || p.includes('لون') || p.includes('تصميم') || p.includes('كاميرا')) return 'www/styles.css';
+  if (p.includes('تردد') || p.includes('صوت') || p.includes('hann') || p.includes('نغمة')) return 'www/audio-engine.js';
+  if (p.includes('html') || p.includes('زر') || p.includes('واجهة') || p.includes('عنوان')) return 'www/index.html';
+  return 'www/app.js';
+}
+
+function getRepoInfo(env) {
+  const repoFull = (env && env.GITHUB_REPO) ? String(env.GITHUB_REPO).trim() : 'ayman7023-jpg/diy-gold-detector';
+  const branch = (env && env.GITHUB_BRANCH) ? String(env.GITHUB_BRANCH).trim() : 'main';
+  const [owner, repo] = repoFull.split('/');
+  return { owner, repo, branch };
+}
+
+function encodeUtf8Base64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function decodeBase64Utf8(b64) {
+  const bin = atob(String(b64 || '').replace(/\n/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+async function fetchGithubFile(env, filePath) {
+  const { owner, repo, branch } = getRepoInfo(env);
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'DIY-Gold-Detector-Admin'
+  };
+  if (env && env.GITHUB_TOKEN) {
+    headers['Authorization'] = `Bearer ${String(env.GITHUB_TOKEN).trim()}`;
+  }
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(filePath).replace(/%2F/g, '/')}?ref=${encodeURIComponent(branch)}`;
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new Error(`تعذر قراءة ${filePath} من GitHub (${res.status})`);
+  }
+  const json = await res.json();
+  return { sha: json.sha, content: decodeBase64Utf8(json.content || '') };
+}
+
+async function commitGithubFile(env, filePath, newContent, expectedSha, message) {
+  const { owner, repo, branch } = getRepoInfo(env);
+  if (!env || !env.GITHUB_TOKEN) throw new Error('مفتاح GITHUB_TOKEN غير مضبوط.');
+  const current = await fetchGithubFile(env, filePath);
+  if (expectedSha && current.sha !== expectedSha) {
+    throw new Error('تغيرت نسخة الملف في GitHub؛ أعد توليد المسودة.');
+  }
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(filePath).replace(/%2F/g, '/')}`;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': `Bearer ${String(env.GITHUB_TOKEN).trim()}`,
+      'Content-Type': 'application/json',
+      'User-Agent': 'DIY-Gold-Detector-Admin'
+    },
+    body: JSON.stringify({
+      message: message || `Update ${filePath} via Gemini Admin`,
+      content: encodeUtf8Base64(newContent),
+      sha: current.sha,
+      branch
+    })
+  });
+  if (!res.ok) throw new Error(`فشل رفع التعديل إلى GitHub (${res.status})`);
+  return await res.json();
+}
+
+async function callGeminiDraft(env, filePath, originalContent, prompt) {
+  if (!env || !env.GEMINI_API_KEY) throw new Error('مفتاح GEMINI_API_KEY غير مضبوط.');
+  const model = (env.GEMINI_MODEL && String(env.GEMINI_MODEL).trim()) || 'gemini-2.5-flash';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(String(env.GEMINI_API_KEY).trim())}`;
+  const systemInstruction = [
+    'أنت مساعد برمجي دقيق لمشروع كاشف المعادن.',
+    'إذا كان الطلب غامضاً أعد JSON فقط: {"clarificationQuestion":"سؤال مختصر"}',
+    'إذا كان الطلب واضحاً أعد JSON فقط: {"proposedContent":"الكود الكامل المحدث"}'
+  ].join('\n');
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: [{ text: `الملف: ${filePath}\nالطلب:\n${prompt}\nالمحتوى الحالي:\n${originalContent}` }] }],
+      generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+    })
+  });
+  if (!res.ok) throw new Error(`فشل طلب Gemini (${res.status})`);
+  const data = await res.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  return JSON.parse(rawText);
+}
+
+async function handleAnnouncements(request, env) {
+  const kv = env && env.ANNOUNCEMENTS_KV;
+  if (request.method === 'GET') {
+    const raw = kv ? await kv.get('announcement_data') : null;
+    return Response.json(raw ? JSON.parse(raw) : { enabled: false, title: '', message: '' });
+  }
+  if (request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const payload = {
+      enabled: Boolean(body.enabled),
+      title: String(body.title || ''),
+      message: String(body.message || ''),
+      updatedAt: new Date().toISOString()
+    };
+    if (kv) await kv.put('announcement_data', JSON.stringify(payload));
+    return Response.json({ ok: true, data: payload });
+  }
+  return Response.json({ error: 'Method not allowed' }, { status: 405 });
+}
+
+async function handleStats(request, env) {
+  const kv = env && env.ANNOUNCEMENTS_KV;
+  if (request.method === 'GET') {
+    const visits = kv ? Number((await kv.get('stats_visits')) || 0) : 0;
+    const scans = kv ? Number((await kv.get('stats_scans')) || 0) : 0;
+    return Response.json({ visits, scans });
+  }
+  if (request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    let visits = kv ? Number((await kv.get('stats_visits')) || 0) : 0;
+    let scans = kv ? Number((await kv.get('stats_scans')) || 0) : 0;
+    if (body.event === 'visit') visits += 1;
+    if (body.event === 'scan') scans += 1;
+    if (kv) {
+      await kv.put('stats_visits', String(visits));
+      await kv.put('stats_scans', String(scans));
+    }
+    return Response.json({ ok: true, visits, scans });
+  }
+  return Response.json({ error: 'Method not allowed' }, { status: 405 });
+}
+
+async function handleAdminAuth(request, env) {
+  const kv = env && env.ANNOUNCEMENTS_KV;
+  if (request.method === 'GET') {
+    const passcode = kv ? await kv.get('admin_passcode') : null;
+    return Response.json({ hasPasscode: Boolean(passcode) });
+  }
+  if (request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const currentPasscode = kv ? await kv.get('admin_passcode') : null;
+    if (body.action === 'set_passcode') {
+      const nextCode = String(body.newPasscode || '').trim();
+      if (currentPasscode && String(body.currentPasscode || '').trim() !== currentPasscode) {
+        return Response.json({ error: 'الرقم السري الحالي غير صحيح.' }, { status: 401 });
+      }
+      if (kv) {
+        if (nextCode) await kv.put('admin_passcode', nextCode);
+        else await kv.delete('admin_passcode');
+      }
+      return Response.json({ ok: true, hasPasscode: Boolean(nextCode) });
+    }
+    if (body.action === 'verify') {
+      if (!currentPasscode) return Response.json({ ok: true, unlocked: true });
+      const valid = String(body.passcode || '').trim() === currentPasscode;
+      return Response.json({ ok: valid, unlocked: valid }, { status: valid ? 200 : 401 });
+    }
+  }
+  return Response.json({ error: 'Method not allowed' }, { status: 405 });
+}
+
+async function handleGeminiEdit(request, env) {
+  if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  try {
+    const body = await request.json().catch(() => ({}));
+    if (body.action === 'commit') {
+      const draft = body.draft;
+      if (!draft || !draft.path || typeof draft.proposedContent !== 'string') {
+        return Response.json({ error: 'المسودة غير صالحة.' }, { status: 400 });
+      }
+      if (isProtectedPath(draft.path)) {
+        return Response.json({ error: 'هذا الملف محمي من التعديل الآلي.' }, { status: 403 });
+      }
+      const commitRes = await commitGithubFile(env, draft.path, draft.proposedContent, draft.baseSha, `Update ${draft.path} via Gemini Admin`);
+      return Response.json({ ok: true, commit: commitRes.commit?.sha || '' });
+    }
+    const targetPath = guessTargetFile(body.prompt, body.filePath);
+    if (isProtectedPath(targetPath)) {
+      return Response.json({ error: `المسار (${targetPath}) محمي من التعديل الآلي.` }, { status: 403 });
+    }
+    const fileData = await fetchGithubFile(env, targetPath);
+    const geminiResult = await callGeminiDraft(env, targetPath, fileData.content, body.prompt);
+    if (geminiResult.clarificationQuestion) {
+      return Response.json({ ok: true, clarificationQuestion: String(geminiResult.clarificationQuestion) });
+    }
+    if (typeof geminiResult.proposedContent !== 'string' || !geminiResult.proposedContent.trim()) {
+      return Response.json({ error: 'لم يولّد Gemini محتوى صالحاً.' }, { status: 400 });
+    }
+    return Response.json({
+      ok: true,
+      draft: {
+        path: targetPath,
+        baseSha: fileData.sha,
+        originalContent: fileData.content,
+        proposedContent: geminiResult.proposedContent
+      }
+    });
+  } catch (err) {
+    return Response.json({ error: err && err.message ? err.message : 'حدث خطأ غير متوقع.' }, { status: 500 });
+  }
+}
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    const context = { request, env, ctx, params: {} };
-
-    if (url.pathname === '/api/announcements') {
-      if (request.method === 'GET') return announcementsGet(context);
-      if (request.method === 'POST') return announcementsPost(context);
-    }
-
-    if (url.pathname === '/api/stats') {
-      if (request.method === 'GET') return statsGet(context);
-      if (request.method === 'POST') return statsPost(context);
-    }
-
-    if (url.pathname === '/api/admin-auth') {
-      if (request.method === 'GET') return authGet(context);
-      if (request.method === 'POST') return authPost(context);
-    }
-
-    if (url.pathname === '/api/gemini-edit') {
-      if (request.method === 'POST') return geminiPost(context);
-    }
-
-    if (env && env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-
+    if (url.pathname === '/api/announcements') return handleAnnouncements(request, env);
+    if (url.pathname === '/api/stats') return handleStats(request, env);
+    if (url.pathname === '/api/admin-auth') return handleAdminAuth(request, env);
+    if (url.pathname === '/api/gemini-edit') return handleGeminiEdit(request, env);
+    if (env && env.ASSETS) return env.ASSETS.fetch(request);
     return new Response('Not Found', { status: 404 });
   }
 };
