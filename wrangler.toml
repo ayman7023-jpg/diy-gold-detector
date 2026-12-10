@@ -1,8 +1,11 @@
 name = "diy-gold-detector"
+main = "src/index.js"
 compatibility_date = "2026-12-10"
 
 [assets]
 directory = "./www"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
 
 [[kv_namespaces]]
 binding = "ANNOUNCEMENTS_KV"
