@@ -1,5 +1,8 @@
 name = "diy-gold-detector"
-pages_build_output_dir = "www"
+compatibility_date = "2026-12-10"
+
+[assets]
+directory = "./www"
 
 [[kv_namespaces]]
 binding = "ANNOUNCEMENTS_KV"
