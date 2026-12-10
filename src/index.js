@@ -91,27 +91,44 @@ async function commitGithubFile(env, filePath, newContent, expectedSha, message)
 
 async function callGeminiDraft(env, filePath, originalContent, prompt) {
   if (!env || !env.GEMINI_API_KEY) throw new Error('مفتاح GEMINI_API_KEY غير مضبوط.');
-  const model = (env.GEMINI_MODEL && String(env.GEMINI_MODEL).trim()) || 'gemini-2.5-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(String(env.GEMINI_API_KEY).trim())}`;
+  const apiKey = String(env.GEMINI_API_KEY).trim();
+  const preferredModel = (env.GEMINI_MODEL && String(env.GEMINI_MODEL).trim()) || 'gemini-2.0-flash';
+  const candidates = Array.from(new Set([
+    preferredModel,
+    'gemini-2.0-flash',
+    'gemini-2.5-flash',
+    'gemini-1.5-flash-latest'
+  ]));
+
   const systemInstruction = [
     'أنت مساعد برمجي دقيق لمشروع كاشف المعادن.',
     'إذا كان الطلب غامضاً أعد JSON فقط: {"clarificationQuestion":"سؤال مختصر"}',
     'إذا كان الطلب واضحاً أعد JSON فقط: {"proposedContent":"الكود الكامل المحدث"}'
   ].join('\n');
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts: [{ text: `الملف: ${filePath}\nالطلب:\n${prompt}\nالمحتوى الحالي:\n${originalContent}` }] }],
-      generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
-    })
-  });
-  if (!res.ok) throw new Error(`فشل طلب Gemini (${res.status})`);
-  const data = await res.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  return JSON.parse(rawText);
+  let lastStatus = 0;
+  for (const model of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ role: 'user', parts: [{ text: `الملف: ${filePath}\nالطلب:\n${prompt}\nالمحتوى الحالي:\n${originalContent}` }] }],
+        generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      return JSON.parse(rawText);
+    }
+    lastStatus = res.status;
+    if (res.status !== 404) {
+      throw new Error(`فشل طلب Gemini (${res.status})`);
+    }
+  }
+  throw new Error(`فشل طلب Gemini (${lastStatus || 404})`);
 }
 
 async function handleAnnouncement(request, env) {
