@@ -12,8 +12,9 @@ function isProtectedPath(filePath) {
   return PROTECTED_PREFIXES.some((prefix) => clean.startsWith(prefix));
 }
 
-function guessTargetFile(prompt, requestedPath) {
+function guessTargetFile(prompt, requestedPath, autoFind) {
   const cleanReq = String(requestedPath || '').replace(/^\/+/, '').trim();
+  if (cleanReq && autoFind === false) return cleanReq;
   if (cleanReq) return cleanReq;
   const p = String(prompt || '').toLowerCase();
   if (p.includes('css') || p.includes('لون') || p.includes('تصميم') || p.includes('كاميرا')) return 'www/styles.css';
@@ -113,18 +114,20 @@ async function callGeminiDraft(env, filePath, originalContent, prompt) {
   return JSON.parse(rawText);
 }
 
-async function handleAnnouncements(request, env) {
+async function handleAnnouncement(request, env) {
   const kv = env && env.ANNOUNCEMENTS_KV;
   if (request.method === 'GET') {
     const raw = kv ? await kv.get('announcement_data') : null;
-    return Response.json(raw ? JSON.parse(raw) : { enabled: false, title: '', message: '' });
+    return Response.json(raw ? JSON.parse(raw) : { enabled: false, id: '', text: '', imageUrl: '', url: '' });
   }
   if (request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const payload = {
       enabled: Boolean(body.enabled),
-      title: String(body.title || ''),
-      message: String(body.message || ''),
+      id: String(body.id || `msg-${Date.now()}`),
+      text: String(body.text || ''),
+      imageUrl: String(body.imageUrl || ''),
+      url: String(body.url || ''),
       updatedAt: new Date().toISOString()
     };
     if (kv) await kv.put('announcement_data', JSON.stringify(payload));
@@ -136,21 +139,35 @@ async function handleAnnouncements(request, env) {
 async function handleStats(request, env) {
   const kv = env && env.ANNOUNCEMENTS_KV;
   if (request.method === 'GET') {
-    const visits = kv ? Number((await kv.get('stats_visits')) || 0) : 0;
-    const scans = kv ? Number((await kv.get('stats_scans')) || 0) : 0;
-    return Response.json({ visits, scans });
+    const raw = kv ? await kv.get('stats_data') : null;
+    const base = raw ? JSON.parse(raw) : {};
+    return Response.json({
+      app_open: Number(base.app_open || 0),
+      app_installed: Number(base.app_installed || 0),
+      measure_start: Number(base.measure_start || 0),
+      youtube_click: Number(base.youtube_click || 0),
+      by_mode: {
+        classic: Number(base.by_mode?.classic || 0),
+        visual: Number(base.by_mode?.visual || 0),
+        tracking: Number(base.by_mode?.tracking || 0)
+      }
+    });
   }
   if (request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    let visits = kv ? Number((await kv.get('stats_visits')) || 0) : 0;
-    let scans = kv ? Number((await kv.get('stats_scans')) || 0) : 0;
-    if (body.event === 'visit') visits += 1;
-    if (body.event === 'scan') scans += 1;
-    if (kv) {
-      await kv.put('stats_visits', String(visits));
-      await kv.put('stats_scans', String(scans));
+    const raw = kv ? await kv.get('stats_data') : null;
+    const base = raw ? JSON.parse(raw) : {};
+    base.by_mode = base.by_mode || { classic: 0, visual: 0, tracking: 0 };
+    if (body.event && typeof base[body.event] === 'number') {
+      base[body.event] += 1;
+    } else if (body.event) {
+      base[body.event] = Number(base[body.event] || 0) + 1;
     }
-    return Response.json({ ok: true, visits, scans });
+    if (body.mode && ['classic', 'visual', 'tracking'].includes(body.mode)) {
+      base.by_mode[body.mode] = Number(base.by_mode[body.mode] || 0) + 1;
+    }
+    if (kv) await kv.put('stats_data', JSON.stringify(base));
+    return Response.json({ ok: true, data: base });
   }
   return Response.json({ error: 'Method not allowed' }, { status: 405 });
 }
@@ -159,27 +176,21 @@ async function handleAdminAuth(request, env) {
   const kv = env && env.ANNOUNCEMENTS_KV;
   if (request.method === 'GET') {
     const passcode = kv ? await kv.get('admin_passcode') : null;
-    return Response.json({ hasPasscode: Boolean(passcode) });
+    const authHeader = request.headers.get('Authorization') || '';
+    const customKey = request.headers.get('X-Admin-Key') || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const provided = (customKey || bearerToken).trim();
+    const authenticated = !passcode || provided === passcode;
+    return Response.json({ hasPasscode: Boolean(passcode), authenticated });
   }
   if (request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const currentPasscode = kv ? await kv.get('admin_passcode') : null;
-    if (body.action === 'set_passcode') {
-      const nextCode = String(body.newPasscode || '').trim();
-      if (currentPasscode && String(body.currentPasscode || '').trim() !== currentPasscode) {
-        return Response.json({ error: 'الرقم السري الحالي غير صحيح.' }, { status: 401 });
-      }
-      if (kv) {
-        if (nextCode) await kv.put('admin_passcode', nextCode);
-        else await kv.delete('admin_passcode');
-      }
-      return Response.json({ ok: true, hasPasscode: Boolean(nextCode) });
+    const nextCode = String(body.passcode ?? '').trim();
+    if (kv) {
+      if (nextCode) await kv.put('admin_passcode', nextCode);
+      else await kv.delete('admin_passcode');
     }
-    if (body.action === 'verify') {
-      if (!currentPasscode) return Response.json({ ok: true, unlocked: true });
-      const valid = String(body.passcode || '').trim() === currentPasscode;
-      return Response.json({ ok: valid, unlocked: valid }, { status: valid ? 200 : 401 });
-    }
+    return Response.json({ ok: true, hasPasscode: Boolean(nextCode) });
   }
   return Response.json({ error: 'Method not allowed' }, { status: 405 });
 }
@@ -199,7 +210,7 @@ async function handleGeminiEdit(request, env) {
       const commitRes = await commitGithubFile(env, draft.path, draft.proposedContent, draft.baseSha, `Update ${draft.path} via Gemini Admin`);
       return Response.json({ ok: true, commit: commitRes.commit?.sha || '' });
     }
-    const targetPath = guessTargetFile(body.prompt, body.filePath);
+    const targetPath = guessTargetFile(body.prompt, body.filePath, body.autoFind);
     if (isProtectedPath(targetPath)) {
       return Response.json({ error: `المسار (${targetPath}) محمي من التعديل الآلي.` }, { status: 403 });
     }
@@ -228,7 +239,9 @@ async function handleGeminiEdit(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/api/announcements') return handleAnnouncements(request, env);
+    if (url.pathname === '/api/announcement' || url.pathname === '/api/announcements') {
+      return handleAnnouncement(request, env);
+    }
     if (url.pathname === '/api/stats') return handleStats(request, env);
     if (url.pathname === '/api/admin-auth') return handleAdminAuth(request, env);
     if (url.pathname === '/api/gemini-edit') return handleGeminiEdit(request, env);
