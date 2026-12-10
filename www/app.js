@@ -1,0 +1,806 @@
+(function () {
+  const YT_URL = 'https://youtube.com/@ayman-2021?si=dUaCf-yge_TH6K94';
+  const STORAGE_KEY = 'diy_gd_settings_v1';
+  const DISMISSED_MSG_KEY = 'diy_gd_dismissed_msg_id';
+  const PENDING_STATS_KEY = 'diy_gd_pending_stats_v1';
+  const SEEN_EVENTS_KEY = 'diy_gd_seen_events_v1';
+
+  const state = {
+    mode: 'classic', // 'classic' | 'visual' | 'tracking'
+    isRunning: false,
+    referenceFreq: null,
+    smoothedDiff: 0,
+    lastValidFreq: null,
+    holdCounter: 0,
+    maxHoldUpdates: 4,
+
+    // إعدادات النظام الأول والثاني
+    toleranceHz: 0.5,
+    spanHz: 50,
+    smoothing: 0.3,
+    soundEnabled: false,
+    vibrationEnabled: false,
+
+    // إعدادات النظام الثالث (التتبع الترددي)
+    trackToleranceHz: 0.5,
+    trackSpanHz: 50,
+    companionFreq: null,
+    activeJumpUntil: 0,
+    lastJumpDiff: 0,
+    lastJumpClass: 'تتبع مستقر',
+
+    // نطاق التردد المشترك
+    band: {
+      enabled: false,
+      minHz: 14500,
+      maxHz: 15000
+    }
+  };
+
+  const engine = new AudioFrequencyEngine();
+  let cameraStream = null;
+  let jumpResetTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (typeof saved.toleranceHz === 'number') state.toleranceHz = clamp(saved.toleranceHz, 0, 50);
+      if (typeof saved.spanHz === 'number') state.spanHz = clamp(saved.spanHz, 1, 1000);
+      if (typeof saved.smoothing === 'number') state.smoothing = clamp(saved.smoothing, 0.05, 1);
+      if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
+      if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
+      if (typeof saved.trackToleranceHz === 'number') state.trackToleranceHz = clamp(saved.trackToleranceHz, 0, 50);
+      if (typeof saved.trackSpanHz === 'number') state.trackSpanHz = clamp(saved.trackSpanHz, 1, 1000);
+      if (saved.band && typeof saved.band === 'object') {
+        state.band.enabled = Boolean(saved.band.enabled);
+        state.band.minHz = Math.max(1, Number(saved.band.minHz) || 14500);
+        state.band.maxHz = Math.max(state.band.minHz + 1, Number(saved.band.maxHz) || 15000);
+      }
+    } catch (_) {}
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        toleranceHz: state.toleranceHz,
+        spanHz: state.spanHz,
+        smoothing: state.smoothing,
+        soundEnabled: state.soundEnabled,
+        vibrationEnabled: state.vibrationEnabled,
+        trackToleranceHz: state.trackToleranceHz,
+        trackSpanHz: state.trackSpanHz,
+        band: state.band
+      }));
+    } catch (_) {}
+  }
+
+  function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
+  }
+
+  function syncControlsFromState() {
+    $('tolSlider').value = state.toleranceHz;
+    $('tolVisSlider').value = state.toleranceHz;
+    $('tolValText').textContent = `${state.toleranceHz.toFixed(2)} Hz`;
+    $('tolVisText').textContent = `${state.toleranceHz.toFixed(2)} Hz`;
+
+    $('spanSlider').value = state.spanHz;
+    $('spanValText').textContent = `${Math.round(state.spanHz)} Hz`;
+
+    $('smoothSlider').value = state.smoothing;
+    $('smoothValText').textContent = state.smoothing.toFixed(2);
+
+    $('soundToggle1').checked = state.soundEnabled;
+    $('soundToggle3').checked = state.soundEnabled;
+    $('vibToggle1').checked = state.vibrationEnabled;
+    $('vibToggle3').checked = state.vibrationEnabled;
+
+    $('trackTolSlider').value = state.trackToleranceHz;
+    $('trackTolInput').value = state.trackToleranceHz.toFixed(3);
+    $('trackTolLabel').textContent = `${state.trackToleranceHz.toFixed(3)} Hz`;
+
+    $('trackSpanSlider').value = state.trackSpanHz;
+    $('trackSpanLabel').textContent = `${Math.round(state.trackSpanHz)} Hz`;
+
+    $('bandEnabledInput').checked = state.band.enabled;
+    $('bandMinInput').value = state.band.minHz;
+    $('bandMaxInput').value = state.band.maxHz;
+
+    engine.setBandConfig(state.band);
+    updateToleranceZoneVisual();
+  }
+
+  function setErrorMessage(msg) {
+    const banners = [$('errorBanner1'), $('errorBanner2'), $('errorBanner3')];
+    banners.forEach((b) => {
+      if (!b) return;
+      if (msg) {
+        b.textContent = msg;
+        b.classList.remove('hidden');
+      } else {
+        b.textContent = '';
+        b.classList.add('hidden');
+      }
+    });
+  }
+
+  function updateModeUI() {
+    const isClassic = state.mode === 'classic';
+    const isVisual = state.mode === 'visual';
+    const isTracking = state.mode === 'tracking';
+
+    $('systemTitle').textContent = isClassic
+      ? 'كاشف المعادن'
+      : isVisual
+        ? 'الكاشف المرئي'
+        : 'التتبع الترددي';
+
+    $('systemTitle').classList.toggle('class-positive', isTracking);
+    $('liveBadge').classList.toggle('hidden', !(isVisual && state.isRunning));
+
+    $('navSystem1').classList.toggle('hidden', !isClassic);
+    $('controlsSystem1').classList.toggle('hidden', !isClassic);
+    $('navSystem2').classList.toggle('hidden', !isVisual);
+    $('navSystem3').classList.toggle('hidden', !isTracking);
+
+    $('hudTopClassic').classList.toggle('hidden', !isClassic);
+    $('hudTopVisual').classList.toggle('hidden', !isVisual);
+    $('hudTopTracking').classList.toggle('hidden', !isTracking);
+
+    $('visualOverlay').classList.toggle('hidden', !isVisual);
+    $('trackingOverlay').classList.toggle('hidden', !isTracking);
+
+    $('hudBottomClassic').classList.toggle('hidden', !isClassic);
+    $('hudBottomVisual').classList.toggle('hidden', !isVisual);
+    $('hudBottomTracking').classList.toggle('hidden', !isTracking);
+
+    $('toolsSystem1').classList.toggle('hidden', !isClassic);
+    $('toolsSystem2').classList.toggle('hidden', !isVisual);
+    $('toolsSystem3').classList.toggle('hidden', !isTracking);
+
+    const label = state.isRunning ? 'إيقاف' : 'تشغيل';
+    $('toggleClassicBtn').textContent = label;
+    $('toggleVisualBtn').textContent = label;
+    $('toggleTrackingBtn').textContent = label;
+
+    [$('toggleClassicBtn'), $('toggleVisualBtn'), $('toggleTrackingBtn')].forEach((btn) => {
+      btn.classList.toggle('is-running', state.isRunning);
+    });
+
+    if (!state.isRunning) {
+      $('cameraStatusText').textContent = 'متوقفة';
+      $('cameraFallback').classList.remove('hidden');
+      if (isClassic) {
+        $('classicState').textContent = 'متوقف';
+        $('classicClass').textContent = 'متوقف';
+        $('classicClass').className = 'class-tag';
+      } else if (isVisual) {
+        $('visClass').textContent = 'متوقف';
+        $('visClass').className = 'class-tag';
+        $('lockBadge').textContent = 'بحث';
+        $('visLockText').classList.add('hidden');
+        $('targetDomeGroup').setAttribute('opacity', '0');
+      } else if (isTracking) {
+        $('trackClass').textContent = 'متوقف';
+        $('trackClass').className = 'class-tag';
+        $('jumpShape').classList.add('hidden');
+      }
+    }
+  }
+
+  async function switchMode(newMode) {
+    if (newMode === state.mode) return;
+    await stopSession();
+    state.mode = newMode;
+    state.smoothedDiff = 0;
+    state.lastValidFreq = null;
+    state.holdCounter = 0;
+    state.companionFreq = null;
+    state.activeJumpUntil = 0;
+    updateModeUI();
+  }
+
+  async function startSession() {
+    if (state.isRunning) return;
+    setErrorMessage('');
+    state.isRunning = true;
+    state.smoothedDiff = 0;
+    state.lastValidFreq = null;
+    state.holdCounter = 0;
+    state.companionFreq = null;
+    state.activeJumpUntil = 0;
+    updateModeUI();
+
+    recordStatEvent('measure_start', { system: state.mode });
+
+    await startCamera();
+
+    await engine.start(
+      (analysis) => handleAudioAnalysis(analysis),
+      (errMsg) => {
+        setErrorMessage(errMsg);
+      }
+    );
+
+    if (engine.sampleRate > 0) {
+      const nyq = (engine.sampleRate / 2).toFixed(0);
+      $('sampleRateInfo1').textContent = `SR: ${engine.sampleRate} | Nyq: ${nyq} Hz`;
+      $('sampleRateInfo3').textContent = `معدل العينات: ${engine.sampleRate} Hz (الحد النظري: ${nyq} Hz)`;
+    }
+  }
+
+  async function stopSession() {
+    state.isRunning = false;
+    engine.stop();
+    stopCamera();
+    if (jumpResetTimer) {
+      clearTimeout(jumpResetTimer);
+      jumpResetTimer = null;
+    }
+    updateModeUI();
+  }
+
+  async function startCamera() {
+    const videoEl = $('cameraVideo');
+    $('cameraFallback').classList.remove('hidden');
+    $('cameraStatusText').textContent = 'جاري فتح الكاميرا...';
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('cameraStatusText').textContent = 'الكاميرا غير متاحة (القياس الصوتي مستمر)';
+      return;
+    }
+
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false
+      });
+      videoEl.srcObject = cameraStream;
+      await videoEl.play().catch(() => {});
+      $('cameraFallback').classList.add('hidden');
+    } catch (err) {
+      $('cameraStatusText').textContent = 'تعذر فتح الكاميرا — القياس الصوتي مستمر';
+      setErrorMessage('تعذر الوصول إلى الكاميرا الخلفية أو رُفض الإذن؛ يستمر القياس الصوتي بشكل طبيعي.');
+    }
+  }
+
+  function stopCamera() {
+    const videoEl = $('cameraVideo');
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((t) => t.stop());
+      cameraStream = null;
+    }
+    if (videoEl) {
+      videoEl.srcObject = null;
+    }
+    $('cameraFallback').classList.remove('hidden');
+    $('cameraStatusText').textContent = 'متوقفة';
+  }
+
+  function handleAudioAnalysis(analysis) {
+    if (!state.isRunning) return;
+
+    if (analysis.outOfNyquist) {
+      setErrorMessage('نطاق التردد المحدد يتجاوز قدرة معدل العينات الحالي للجهاز.');
+    }
+
+    if (state.mode === 'tracking') {
+      processTrackingMode(analysis);
+      return;
+    }
+
+    // النظام الأول والثاني (مرجع ثابت + تثبيت قصير عند فقدان الإشارة)
+    let activeFreq = null;
+    if (analysis.hasSignal && typeof analysis.frequency === 'number') {
+      activeFreq = analysis.frequency;
+      state.lastValidFreq = activeFreq;
+      state.holdCounter = 0;
+    } else if (state.lastValidFreq !== null && state.holdCounter < state.maxHoldUpdates) {
+      activeFreq = state.lastValidFreq;
+      state.holdCounter++;
+    } else {
+      state.lastValidFreq = null;
+    }
+
+    const canZero = typeof activeFreq === 'number';
+    $('zeroClassicBtn').disabled = !canZero;
+    $('zeroVisualBtn').disabled = !canZero;
+
+    if (activeFreq === null) {
+      engine.silenceTone();
+      if (state.mode === 'classic') {
+        $('classicFreq').textContent = '0.00';
+        $('classicState').textContent = 'لا توجد إشارة';
+        $('classicClass').textContent = 'لا توجد إشارة';
+        $('classicClass').className = 'class-tag';
+        $('classicDiff').textContent = '0.00';
+        $('classicSign').textContent = '--';
+        setBarFill($('classicBarFill'), 0, state.spanHz);
+      } else {
+        $('visFreq').textContent = '0.00';
+        $('visConfidence').textContent = '0%';
+        $('visStrength').textContent = '0%';
+        $('visDepth').textContent = '0.0m';
+        $('visDepthSub').textContent = '0.0m';
+        $('visDiff').textContent = '0.00';
+        $('visClass').textContent = 'لا يوجد هدف';
+        $('visClass').className = 'class-tag';
+        $('lockBadge').textContent = 'بحث';
+        $('visLockText').classList.add('hidden');
+        $('targetDomeGroup').setAttribute('opacity', '0');
+      }
+      return;
+    }
+
+    if (state.mode === 'classic') {
+      $('classicFreq').textContent = activeFreq.toFixed(2);
+      $('classicState').textContent = 'يعمل';
+    } else {
+      $('visFreq').textContent = activeFreq.toFixed(2);
+      $('visConfidence').textContent = '100%';
+    }
+
+    if (state.referenceFreq === null) {
+      if (state.mode === 'classic') {
+        $('classicRef').textContent = 'غير محدد';
+        $('classicClass').textContent = 'اعتمد المرجع';
+        $('classicClass').className = 'class-tag';
+        $('classicDiff').textContent = '0.00';
+        $('classicSign').textContent = '--';
+        setBarFill($('classicBarFill'), 0, state.spanHz);
+      } else {
+        $('visRef').textContent = '--';
+        $('visClass').textContent = 'لا يوجد هدف';
+        $('visClass').className = 'class-tag';
+        $('visStrength').textContent = '0%';
+        $('visDepth').textContent = '0.0m';
+        $('visDepthSub').textContent = '0.0m';
+        $('visDiff').textContent = '0.00';
+        $('targetDomeGroup').setAttribute('opacity', '0');
+      }
+      return;
+    }
+
+    const rawDiff = activeFreq - state.referenceFreq;
+    state.smoothedDiff = state.smoothedDiff + state.smoothing * (rawDiff - state.smoothedDiff);
+    const diff = state.smoothedDiff;
+    const absDiff = Math.abs(diff);
+
+    let classification = 'ضمن السماحية';
+    let toneType = 'neutral';
+    if (diff > state.toleranceHz) {
+      classification = 'معدن ثمين';
+      toneType = 'positive';
+    } else if (diff < -state.toleranceHz) {
+      classification = 'معادن حديدية';
+      toneType = 'negative';
+    }
+
+    if (state.mode === 'classic') {
+      $('classicRef').textContent = state.referenceFreq.toFixed(2);
+      $('classicDiff').textContent = absDiff.toFixed(2);
+      $('classicSign').textContent = diff > 0.005 ? '+' : diff < -0.005 ? '-' : '±';
+      const classEl = $('classicClass');
+      classEl.textContent = classification;
+      classEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
+      updateToleranceZoneVisual();
+      setBarFill($('classicBarFill'), diff, state.spanHz);
+    } else {
+      $('visRef').textContent = state.referenceFreq.toFixed(2);
+      const strengthPct = Math.round(clamp((absDiff / Math.max(1, state.spanHz)) * 100, 0, 100));
+      const approxDepth = (1.2 * Math.max(0, 100 - strengthPct)) / 100;
+
+      $('visStrength').textContent = `${strengthPct}%`;
+      $('visDepth').textContent = `${approxDepth.toFixed(1)}m`;
+      $('visDepthSub').textContent = `${approxDepth.toFixed(1)}m`;
+      $('visDiff').textContent = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}`;
+
+      const isLocked = toneType !== 'neutral';
+      $('lockBadge').textContent = isLocked ? 'هدف مثبت' : 'بحث';
+      $('visLockText').classList.toggle('hidden', !isLocked);
+
+      const visClassEl = $('visClass');
+      if (!isLocked) {
+        visClassEl.textContent = 'لا يوجد هدف';
+        visClassEl.className = 'class-tag';
+        $('targetDomeGroup').setAttribute('opacity', '0');
+      } else {
+        visClassEl.textContent = classification;
+        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : 'class-negative');
+        const color = toneType === 'positive' ? '#22c55e' : '#eab308';
+        const scale = 0.55 + (strengthPct / 100) * 0.85;
+        const opacity = clamp(0.28 + (strengthPct / 100) * 0.72, 0.28, 1);
+        const domeGroup = $('targetDomeGroup');
+        $('domeShell').setAttribute('stroke', color);
+        $('domeRing').setAttribute('stroke', color);
+        domeGroup.setAttribute('opacity', opacity.toFixed(2));
+        domeGroup.setAttribute('transform', `translate(110 95) scale(${scale.toFixed(2)}) translate(-110 -95)`);
+      }
+    }
+
+    if (toneType !== 'neutral') {
+      engine.playAlertTone(state.soundEnabled, diff, state.spanHz);
+      triggerVibration(state.vibrationEnabled);
+    } else {
+      engine.silenceTone();
+    }
+  }
+
+  function processTrackingMode(analysis) {
+    if (!analysis.hasSignal || typeof analysis.rawSpectralFreq !== 'number') {
+      // عند فقد الإشارة تُمسح النتيجة ونقطة التتبع
+      state.companionFreq = null;
+      state.activeJumpUntil = 0;
+      $('trackFreq').textContent = '0.000';
+      $('trackCompanion').textContent = '--';
+      $('trackJumpVal').textContent = '0.000 Hz';
+      $('trackClass').textContent = 'لا توجد إشارة';
+      $('trackClass').className = 'class-tag';
+      $('jumpShape').classList.add('hidden');
+      setBarFill($('trackBarFill'), 0, state.trackSpanHz);
+      engine.silenceTone();
+      return;
+    }
+
+    const currentFreq = analysis.rawSpectralFreq;
+    $('trackFreq').textContent = currentFreq.toFixed(3);
+
+    // أول قراءة بعد التشغيل أو بعد عودة الإشارة تحدد نقطة البداية دون إعلان معدن
+    if (state.companionFreq === null) {
+      state.companionFreq = currentFreq;
+      $('trackCompanion').textContent = `${state.companionFreq.toFixed(3)} Hz`;
+      $('trackJumpVal').textContent = '0.000 Hz';
+      $('trackClass').textContent = 'تتبع مستقر';
+      $('trackClass').className = 'class-tag';
+      engine.silenceTone();
+      return;
+    }
+
+    // مقارنة مباشرة بالقراءة السابقة فقط (بدون تراكم تدريجي وبدون تفعيل عند المساواة التامة للسماحية)
+    const delta = currentFreq - state.companionFreq;
+    state.companionFreq = currentFreq;
+    $('trackCompanion').textContent = `${state.companionFreq.toFixed(3)} Hz`;
+
+    const absDelta = Math.abs(delta);
+    const exceededTolerance = absDelta > state.trackToleranceHz && state.trackToleranceHz >= 0;
+
+    if (exceededTolerance && Math.abs(absDelta - state.trackToleranceHz) > 1e-9) {
+      const jumpClass = delta > 0 ? 'معدن ثمين' : 'معادن حديدية';
+      state.lastJumpDiff = delta;
+      state.lastJumpClass = jumpClass;
+      state.activeJumpUntil = performance.now() + 600;
+
+      if (jumpResetTimer) clearTimeout(jumpResetTimer);
+      jumpResetTimer = setTimeout(() => {
+        if (!state.isRunning || state.mode !== 'tracking') return;
+        if (performance.now() >= state.activeJumpUntil) {
+          renderTrackingSteady();
+        }
+      }, 620);
+
+      renderTrackingJump(delta, jumpClass);
+      engine.playAlertTone(state.soundEnabled, delta, state.trackSpanHz);
+      triggerVibration(state.vibrationEnabled);
+    } else if (performance.now() < state.activeJumpUntil) {
+      renderTrackingJump(state.lastJumpDiff, state.lastJumpClass);
+    } else {
+      renderTrackingSteady();
+      engine.silenceTone();
+    }
+  }
+
+  function renderTrackingJump(delta, jumpClass) {
+    const isPos = delta > 0;
+    const color = isPos ? '#22c55e' : '#eab308';
+    $('trackJumpVal').textContent = `${delta >= 0 ? '+' : ''}${delta.toFixed(3)} Hz`;
+    const clsEl = $('trackClass');
+    clsEl.textContent = jumpClass;
+    clsEl.className = 'class-tag ' + (isPos ? 'class-positive' : 'class-negative');
+
+    setBarFill($('trackBarFill'), delta, state.trackSpanHz);
+
+    const norm = clamp(Math.abs(delta) / Math.max(1, state.trackSpanHz), 0.15, 1.4);
+    const shape = $('jumpShape');
+    shape.classList.remove('hidden');
+    shape.style.transform = `translate(-50%, -50%) scale(${(0.75 + norm * 0.85).toFixed(2)})`;
+    shape.querySelector('.jump-ring').style.borderColor = color;
+    shape.querySelector('.jump-center').style.backgroundColor = color;
+  }
+
+  function renderTrackingSteady() {
+    $('trackJumpVal').textContent = '0.000 Hz';
+    $('trackClass').textContent = 'تتبع مستقر';
+    $('trackClass').className = 'class-tag';
+    $('jumpShape').classList.add('hidden');
+    setBarFill($('trackBarFill'), 0, state.trackSpanHz);
+  }
+
+  function setBarFill(el, value, span) {
+    if (!el) return;
+    const clamped = clamp(value, -span, span);
+    const pct = (Math.abs(clamped) / Math.max(1, span)) * 50;
+    if (Math.abs(clamped) < 1e-4) {
+      el.style.left = '50%';
+      el.style.width = '0%';
+      return;
+    }
+    if (clamped > 0) {
+      el.style.left = '50%';
+      el.style.width = `${pct.toFixed(2)}%`;
+      el.style.backgroundColor = '#22c55e';
+    } else {
+      el.style.left = `${(50 - pct).toFixed(2)}%`;
+      el.style.width = `${pct.toFixed(2)}%`;
+      el.style.backgroundColor = '#eab308';
+    }
+  }
+
+  function updateToleranceZoneVisual() {
+    const zone = $('classicToleranceZone');
+    if (!zone) return;
+    const widthPct = clamp((state.toleranceHz / Math.max(1, state.spanHz)) * 100, 0, 90);
+    zone.style.width = `${widthPct.toFixed(2)}%`;
+  }
+
+  function triggerVibration(enabled) {
+    if (!enabled) return;
+    if (typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(45); } catch (_) {}
+    }
+  }
+
+  function setReferenceZero() {
+    if (state.lastValidFreq === null) return;
+    state.referenceFreq = state.lastValidFreq;
+    state.smoothedDiff = 0;
+    $('classicRef').textContent = state.referenceFreq.toFixed(2);
+    $('visRef').textContent = state.referenceFreq.toFixed(2);
+  }
+
+  // الإحصاءات الأربعة مع حفظ مؤقت وإرسال تلقائي عند عودة الإنترنت
+  function recordStatEvent(type, meta = {}) {
+    const eventId = `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const payload = {
+      id: eventId,
+      type,
+      meta,
+      ts: new Date().toISOString()
+    };
+
+    try {
+      const seen = JSON.parse(localStorage.getItem(SEEN_EVENTS_KEY) || '[]');
+      if (seen.includes(eventId)) return;
+      seen.push(eventId);
+      localStorage.setItem(SEEN_EVENTS_KEY, JSON.stringify(seen.slice(-200)));
+
+      const pending = JSON.parse(localStorage.getItem(PENDING_STATS_KEY) || '[]');
+      pending.push(payload);
+      localStorage.setItem(PENDING_STATS_KEY, JSON.stringify(pending));
+    } catch (_) {}
+
+    flushPendingStats();
+  }
+
+  async function flushPendingStats() {
+    if (!navigator.onLine) return;
+    try {
+      const pending = JSON.parse(localStorage.getItem(PENDING_STATS_KEY) || '[]');
+      if (!pending.length) return;
+
+      const res = await fetch('/api/stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events: pending })
+      });
+
+      if (res.ok) {
+        localStorage.setItem(PENDING_STATS_KEY, '[]');
+      }
+    } catch (_) {}
+  }
+
+  // الرسالة العائمة الديناميكية من ANNOUNCEMENTS_KV
+  async function loadFloatingAnnouncement() {
+    if (!navigator.onLine) return;
+    try {
+      const res = await fetch('/api/announcement', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.enabled || !data.id || !data.text) return;
+
+      const dismissedId = localStorage.getItem(DISMISSED_MSG_KEY);
+      if (dismissedId === String(data.id)) return;
+
+      $('announcementText').textContent = data.text;
+      const linkEl = $('announcementLink');
+      if (data.url) {
+        linkEl.href = data.url;
+        linkEl.classList.remove('disabled-link');
+      } else {
+        linkEl.removeAttribute('href');
+      }
+
+      const thumbEl = $('announcementThumb');
+      if (data.imageUrl) {
+        thumbEl.src = data.imageUrl;
+        thumbEl.classList.remove('hidden');
+      } else {
+        thumbEl.src = '';
+        thumbEl.classList.add('hidden');
+      }
+
+      const banner = $('floatingAnnouncement');
+      banner.dataset.msgId = String(data.id);
+      banner.classList.remove('hidden');
+    } catch (_) {}
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('[data-switch-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => switchMode(btn.dataset.switchMode));
+    });
+
+    $('toggleClassicBtn').addEventListener('click', () => {
+      state.isRunning ? stopSession() : startSession();
+    });
+    $('toggleVisualBtn').addEventListener('click', () => {
+      state.isRunning ? stopSession() : startSession();
+    });
+    $('toggleTrackingBtn').addEventListener('click', () => {
+      state.isRunning ? stopSession() : startSession();
+    });
+
+    $('zeroClassicBtn').addEventListener('click', setReferenceZero);
+    $('zeroVisualBtn').addEventListener('click', setReferenceZero);
+
+    $('tolSlider').addEventListener('input', (e) => {
+      state.toleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    $('tolVisSlider').addEventListener('input', (e) => {
+      state.toleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    $('spanSlider').addEventListener('input', (e) => {
+      state.spanHz = clamp(parseFloat(e.target.value) || 50, 1, 1000);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    $('smoothSlider').addEventListener('input', (e) => {
+      state.smoothing = clamp(parseFloat(e.target.value) || 0.3, 0.05, 1);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    $('trackTolSlider').addEventListener('input', (e) => {
+      state.trackToleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    $('trackTolInput').addEventListener('change', (e) => {
+      state.trackToleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    $('trackSpanSlider').addEventListener('input', (e) => {
+      state.trackSpanHz = clamp(parseFloat(e.target.value) || 50, 1, 1000);
+      saveSettings();
+      syncControlsFromState();
+    });
+
+    const syncSound = (checked) => {
+      state.soundEnabled = Boolean(checked);
+      if (!state.soundEnabled) engine.silenceTone();
+      saveSettings();
+      syncControlsFromState();
+    };
+    const syncVib = (checked) => {
+      state.vibrationEnabled = Boolean(checked);
+      saveSettings();
+      syncControlsFromState();
+    };
+
+    $('soundToggle1').addEventListener('change', (e) => syncSound(e.target.checked));
+    $('soundToggle3').addEventListener('change', (e) => syncSound(e.target.checked));
+    $('vibToggle1').addEventListener('change', (e) => syncVib(e.target.checked));
+    $('vibToggle3').addEventListener('change', (e) => syncVib(e.target.checked));
+
+    // نافذة نطاق التردد المشترك
+    document.querySelectorAll('.open-band-modal').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('bandWarning').classList.add('hidden');
+        $('bandModal').classList.remove('hidden');
+      });
+    });
+
+    $('closeBandModal').addEventListener('click', () => {
+      $('bandModal').classList.add('hidden');
+    });
+
+    $('saveBandBtn').addEventListener('click', () => {
+      const enabled = $('bandEnabledInput').checked;
+      const minHz = parseFloat($('bandMinInput').value);
+      const maxHz = parseFloat($('bandMaxInput').value);
+
+      if (!Number.isFinite(minHz) || minHz <= 0 || !Number.isFinite(maxHz) || maxHz <= minHz) {
+        $('bandWarning').textContent = 'يجب أن يكون الحد الأدنى موجباً والحد الأعلى أكبر منه.';
+        $('bandWarning').classList.remove('hidden');
+        return;
+      }
+
+      if (engine.nyquist > 0 && maxHz > engine.nyquist) {
+        $('bandWarning').textContent = `تنبيه: الحد الأعلى يتجاوز نصف معدل العينات الحالي (${Math.round(engine.nyquist)} Hz).`;
+        $('bandWarning').classList.remove('hidden');
+      } else {
+        $('bandWarning').classList.add('hidden');
+      }
+
+      state.band = { enabled, minHz, maxHz };
+      state.companionFreq = null;
+      state.smoothedDiff = 0;
+      saveSettings();
+      syncControlsFromState();
+      $('bandModal').classList.add('hidden');
+    });
+
+    // زر قناة يوتيوب
+    document.querySelectorAll('.open-yt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        recordStatEvent('youtube_click', { mode: state.mode });
+        if (!navigator.onLine) {
+          $('infoModalTitle').textContent = 'قناة DIY GOLD DETECTOR';
+          $('infoModalBody').textContent = 'لا يوجد اتصال بالإنترنت حالياً؛ يسعدني زيارتك للقناة عندما يعود الاتصال.';
+          $('infoModal').classList.remove('hidden');
+          return;
+        }
+        window.open(YT_URL, '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    $('helpBtn').addEventListener('click', () => {
+      $('infoModalTitle').textContent = 'إرشادات سريعة';
+      $('infoModalBody').textContent = 'التطبيق يقيس التردد الصوتي القادم من الدارة أو الميكروفون ويحلل تغيره. في النظام الأول والثاني اعتمد التردد المرجعي أولاً، وفي التتبع الترددي يتابع التطبيق القفزات تلقائياً دون مرجع ثابت.';
+      $('infoModal').classList.remove('hidden');
+    });
+
+    $('closeInfoModal').addEventListener('click', () => {
+      $('infoModal').classList.add('hidden');
+    });
+
+    $('dismissAnnouncementBtn').addEventListener('click', () => {
+      const banner = $('floatingAnnouncement');
+      const msgId = banner.dataset.msgId;
+      if (msgId) {
+        try { localStorage.setItem(DISMISSED_MSG_KEY, msgId); } catch (_) {}
+      }
+      banner.classList.add('hidden');
+    });
+
+    window.addEventListener('online', () => {
+      flushPendingStats();
+      loadFloatingAnnouncement();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      recordStatEvent('app_installed', {});
+    });
+  }
+
+  loadSettings();
+  syncControlsFromState();
+  bindEvents();
+  updateModeUI();
+  recordStatEvent('app_open', {});
+  loadFloatingAnnouncement();
+})();
