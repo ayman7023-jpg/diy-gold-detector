@@ -153,6 +153,19 @@ async function handleAnnouncement(request, env) {
   return Response.json({ error: 'Method not allowed' }, { status: 405 });
 }
 
+function applyStatItem(base, item) {
+  if (!item || typeof item !== 'object') return;
+  const eventName = item.type || item.event;
+  const mode = (item.meta && item.meta.system) || (item.meta && item.meta.mode) || item.mode;
+
+  if (eventName) {
+    base[eventName] = Number(base[eventName] || 0) + 1;
+  }
+  if (mode && ['classic', 'visual', 'tracking'].includes(mode)) {
+    base.by_mode[mode] = Number(base.by_mode[mode] || 0) + 1;
+  }
+}
+
 async function handleStats(request, env) {
   const kv = env && env.ANNOUNCEMENTS_KV;
   if (request.method === 'GET') {
@@ -175,14 +188,15 @@ async function handleStats(request, env) {
     const raw = kv ? await kv.get('stats_data') : null;
     const base = raw ? JSON.parse(raw) : {};
     base.by_mode = base.by_mode || { classic: 0, visual: 0, tracking: 0 };
-    if (body.event && typeof base[body.event] === 'number') {
-      base[body.event] += 1;
-    } else if (body.event) {
-      base[body.event] = Number(base[body.event] || 0) + 1;
+
+    if (Array.isArray(body.events)) {
+      for (const ev of body.events) {
+        applyStatItem(base, ev);
+      }
+    } else {
+      applyStatItem(base, body);
     }
-    if (body.mode && ['classic', 'visual', 'tracking'].includes(body.mode)) {
-      base.by_mode[body.mode] = Number(base.by_mode[body.mode] || 0) + 1;
-    }
+
     if (kv) await kv.put('stats_data', JSON.stringify(base));
     return Response.json({ ok: true, data: base });
   }
