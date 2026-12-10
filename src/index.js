@@ -89,17 +89,34 @@ async function commitGithubFile(env, filePath, newContent, expectedSha, message)
   return await res.json();
 }
 
+async function listSupportedGeminiModels(apiKey) {
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const models = Array.isArray(data.models) ? data.models : [];
+    return models
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => name.includes('gemini') && name.includes('flash'));
+  } catch (_) {
+    return [];
+  }
+}
+
 async function callGeminiDraft(env, filePath, originalContent, prompt) {
   if (!env || !env.GEMINI_API_KEY) throw new Error('مفتاح GEMINI_API_KEY غير مضبوط.');
   const apiKey = String(env.GEMINI_API_KEY).trim();
-  const preferredModel = (env.GEMINI_MODEL && String(env.GEMINI_MODEL).trim()) || 'gemini-2.0-flash';
+  const preferredModel = (env.GEMINI_MODEL && String(env.GEMINI_MODEL).trim()) || 'gemini-2.5-flash';
+  const dynamicModels = await listSupportedGeminiModels(apiKey);
+
   const candidates = Array.from(new Set([
     preferredModel,
-    'gemini-2.0-flash',
-    'gemini-2.0-flash-lite',
-    'gemini-1.5-flash',
-    'gemini-1.5-flash-8b'
-  ]));
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-pro',
+    ...dynamicModels
+  ])).filter(Boolean);
 
   const systemInstruction = [
     'أنت مساعد برمجي دقيق لمشروع كاشف المعادن.',
@@ -125,7 +142,7 @@ async function callGeminiDraft(env, filePath, originalContent, prompt) {
       return JSON.parse(rawText);
     }
     const errBody = await res.text().catch(() => '');
-    lastErrorText = `(${res.status}) [${model}] ${errBody.slice(0, 120)}`;
+    lastErrorText = `(${res.status}) [${model}] ${errBody.slice(0, 140)}`;
     if (res.status !== 404) {
       throw new Error(`فشل طلب Gemini ${lastErrorText}`);
     }
