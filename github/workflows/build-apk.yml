@@ -1,0 +1,205 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create Android WebView wrapper project
+        run: |
+          rm -rf android-wrapper
+          mkdir -p android-wrapper/app/src/main/java/com/diygolddetector/app
+          mkdir -p android-wrapper/app/src/main/res/values
+          mkdir -p android-wrapper/app/src/main/assets
+
+          cp -r www/* android-wrapper/app/src/main/assets/
+
+          cat << 'EOF' > android-wrapper/settings.gradle
+          rootProject.name = "DIYGoldDetector"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > android-wrapper/build.gradle
+          buildscript {
+            repositories {
+              google()
+              mavenCentral()
+            }
+            dependencies {
+              classpath 'com.android.tools.build:gradle:8.2.2'
+            }
+          }
+          allprojects {
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
+          EOF
+
+          cat << 'EOF' > android-wrapper/app/build.gradle
+          plugins {
+            id 'com.android.application'
+          }
+          android {
+            namespace "com.diygolddetector.app"
+            compileSdk 34
+
+            defaultConfig {
+              applicationId "com.diygolddetector.app"
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName "1.0.0"
+            }
+
+            buildTypes {
+              release {
+                minifyEnabled false
+              }
+              debug {
+                minifyEnabled false
+              }
+            }
+          }
+          dependencies {
+            implementation 'androidx.appcompat:appcompat:1.6.1'
+          }
+          EOF
+
+          cat << 'EOF' > android-wrapper/app/src/main/res/values/strings.xml
+          <resources>
+            <string name="app_name">كاشف المعادن</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > android-wrapper/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.CAMERA" />
+            <uses-permission android:name="android.permission.RECORD_AUDIO" />
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+            <uses-permission android:name="android.permission.VIBRATE" />
+
+            <uses-feature android:name="android.hardware.camera" android:required="false" />
+            <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+            <application
+              android:label="@string/app_name"
+              android:usesCleartextTraffic="true"
+              android:hardwareAccelerated="true">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > android-wrapper/app/src/main/java/com/diygolddetector/app/MainActivity.java
+          package com.diygolddetector.app;
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class MainActivity extends AppCompatActivity {
+            private WebView webView;
+
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              requestNeededPermissions();
+
+              webView = new WebView(this);
+              setContentView(webView);
+
+              WebSettings settings = webView.getSettings();
+              settings.setJavaScriptEnabled(true);
+              settings.setDomStorageEnabled(true);
+              settings.setMediaPlaybackRequiresUserGesture(false);
+              settings.setAllowFileAccess(true);
+
+              webView.setWebViewClient(new WebViewClient());
+              webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                  runOnUiThread(() -> request.grant(request.getResources()));
+                }
+              });
+
+              webView.loadUrl("file:///android_asset/index.html");
+            }
+
+            private void requestNeededPermissions() {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                String[] perms = {
+                  Manifest.permission.CAMERA,
+                  Manifest.permission.RECORD_AUDIO
+                };
+                List<String> needed = new ArrayList<>();
+                for (String p : perms) {
+                  if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                    needed.add(p);
+                  }
+                }
+                if (!needed.isEmpty()) {
+                  ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), 101);
+                }
+              }
+            }
+
+            @Override
+            public void onBackPressed() {
+              if (webView != null && webView.canGoBack()) {
+                webView.goBack();
+              } else {
+                super.onBackPressed();
+              }
+            }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: |
+          cd android-wrapper
+          gradle assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: diy-gold-detector-apk
+          path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
