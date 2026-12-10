@@ -7,6 +7,10 @@ directory = "./www"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
+[vars]
+GITHUB_REPO = "ayman7023-jpg/diy-gold-detector"
+GITHUB_BRANCH = "main"
+
 [[kv_namespaces]]
 binding = "ANNOUNCEMENTS_KV"
 id = "f99fb4807a6d43e1963e8c31bf58e765"
