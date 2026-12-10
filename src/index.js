@@ -96,8 +96,9 @@ async function callGeminiDraft(env, filePath, originalContent, prompt) {
   const candidates = Array.from(new Set([
     preferredModel,
     'gemini-2.0-flash',
-    'gemini-2.5-flash',
-    'gemini-1.5-flash-latest'
+    'gemini-2.0-flash-lite',
+    'gemini-1.5-flash',
+    'gemini-1.5-flash-8b'
   ]));
 
   const systemInstruction = [
@@ -106,7 +107,7 @@ async function callGeminiDraft(env, filePath, originalContent, prompt) {
     'إذا كان الطلب واضحاً أعد JSON فقط: {"proposedContent":"الكود الكامل المحدث"}'
   ].join('\n');
 
-  let lastStatus = 0;
+  let lastErrorText = '';
   for (const model of candidates) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(endpoint, {
@@ -123,12 +124,13 @@ async function callGeminiDraft(env, filePath, originalContent, prompt) {
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       return JSON.parse(rawText);
     }
-    lastStatus = res.status;
+    const errBody = await res.text().catch(() => '');
+    lastErrorText = `(${res.status}) [${model}] ${errBody.slice(0, 120)}`;
     if (res.status !== 404) {
-      throw new Error(`فشل طلب Gemini (${res.status})`);
+      throw new Error(`فشل طلب Gemini ${lastErrorText}`);
     }
   }
-  throw new Error(`فشل طلب Gemini (${lastStatus || 404})`);
+  throw new Error(`فشل طلب Gemini ${lastErrorText || '(404)'}`);
 }
 
 async function handleAnnouncement(request, env) {
