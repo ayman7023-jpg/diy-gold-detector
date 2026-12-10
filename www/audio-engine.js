@@ -11,10 +11,13 @@ class AudioFrequencyEngine {
     this.sampleRate = 0;
     this.nyquist = 0;
 
-    this.windowSize = 16384;
-    this.hopSize = 2048;
+    // موازنة بين الدقة وخفة المعالجة على الهواتف
+    this.windowSize = 8192;
+    this.hopSize = 4096;
     this.ringBuffer = new Float32Array(this.windowSize);
+    this.cleanedBuffer = new Float32Array(this.windowSize);
     this.samplesSinceLastHop = 0;
+
     this.hannWindow = new Float32Array(this.windowSize);
     for (let i = 0; i < this.windowSize; i++) {
       this.hannWindow[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (this.windowSize - 1)));
@@ -26,7 +29,8 @@ class AudioFrequencyEngine {
       maxHz: 15000
     };
 
-    this.minSignalRms = 0.0025;
+    // حساسية أعلى لالتقاط الإشارات المنخفضة
+    this.minSignalRms = 0.0008;
     this.trackedFreq = null;
     this.onAnalysis = null;
     this.onError = null;
@@ -78,6 +82,7 @@ class AudioFrequencyEngine {
       this.nyquist = this.sampleRate / 2;
 
       this.ringBuffer.fill(0);
+      this.cleanedBuffer.fill(0);
       this.samplesSinceLastHop = 0;
       this.trackedFreq = null;
 
@@ -131,13 +136,13 @@ class AudioFrequencyEngine {
     const targetHz = Math.max(150, Math.min(3500, baseFreq + shift));
 
     const now = this.audioCtx.currentTime;
-    this.beepOsc.frequency.setTargetAtTime(targetHz, now, 0.02);
-    this.beepGain.gain.setTargetAtTime(0.08, now, 0.015);
+    this.beepOsc.frequency.setTargetAtTime(targetHz, now, 0.015);
+    this.beepGain.gain.setTargetAtTime(0.08, now, 0.01);
   }
 
   silenceTone() {
     if (this.beepGain && this.audioCtx) {
-      this.beepGain.gain.setTargetAtTime(0, this.audioCtx.currentTime, 0.02);
+      this.beepGain.gain.setTargetAtTime(0, this.audioCtx.currentTime, 0.015);
     }
   }
 
@@ -184,8 +189,9 @@ class AudioFrequencyEngine {
     }
 
     this.samplesSinceLastHop += len;
-    while (this.samplesSinceLastHop >= this.hopSize) {
-      this.samplesSinceLastHop -= this.hopSize;
+    if (this.samplesSinceLastHop >= this.hopSize) {
+      // معالجة أحدث نافذة فقط لتفادي تراكم الإطارات عند انشغال المعالج
+      this.samplesSinceLastHop %= this.hopSize;
       const result = this.analyzeWindow({ useZeroCrossing: true });
       if (typeof this.onAnalysis === 'function') {
         this.onAnalysis(result);
@@ -197,16 +203,15 @@ class AudioFrequencyEngine {
     const useZeroCrossing = Boolean(options.useZeroCrossing);
     const N = this.windowSize;
 
-    // إزالة المركبة المستمرة (DC) وحساب RMS
+    // إزالة المركبة المستمرة (DC) وحساب RMS باستخدام مصفوفة معاد استخدامها
     let sum = 0;
     for (let i = 0; i < N; i++) sum += this.ringBuffer[i];
     const mean = sum / N;
 
     let sqSum = 0;
-    const cleaned = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       const v = this.ringBuffer[i] - mean;
-      cleaned[i] = v;
+      this.cleanedBuffer[i] = v;
       sqSum += v * v;
     }
 
@@ -223,7 +228,6 @@ class AudioFrequencyEngine {
       };
     }
 
-    // تحديد مجال البحث (إزالة الضوضاء المنخفضة تحت 25Hz أو تطبيق نطاق التردد المحدد)
     let minF = 25;
     let maxF = Math.min(this.nyquist - 1, 22000);
 
@@ -243,13 +247,13 @@ class AudioFrequencyEngine {
       }
     }
 
-    // مسح طيفي دقيق باستخدام Goertzel على نافذة Hann
-    const stepHz = this.bandConfig.enabled ? 0.5 : 1.0;
+    // مسح سريع للعثور على القمة ثم تحسين محلي دقيق حولها فقط
+    const coarseStep = this.bandConfig.enabled ? 0.5 : 2.0;
     let bestFreq = null;
     let bestMag = 0;
 
-    for (let f = minF; f <= maxF; f += stepHz) {
-      const mag = this.goertzelHannMagnitude(cleaned, f, this.sampleRate);
+    for (let f = minF; f <= maxF; f += coarseStep) {
+      const mag = this.goertzelHannMagnitude(this.cleanedBuffer, f, this.sampleRate);
       if (mag > bestMag) {
         bestMag = mag;
         bestFreq = f;
@@ -268,32 +272,32 @@ class AudioFrequencyEngine {
       };
     }
 
-    // تحسين محلي حول القمة الطيفية
     let refinedFreq = bestFreq;
-    const fineStart = Math.max(minF, bestFreq - stepHz);
-    const fineEnd = Math.min(maxF, bestFreq + stepHz);
+    const fineSpan = this.bandConfig.enabled ? 1.0 : coarseStep;
+    const fineStep = this.bandConfig.enabled ? 0.05 : 0.1;
+    const fineStart = Math.max(minF, bestFreq - fineSpan);
+    const fineEnd = Math.min(maxF, bestFreq + fineSpan);
     let fineBestMag = bestMag;
-    for (let f = fineStart; f <= fineEnd; f += 0.05) {
-      const m = this.goertzelHannMagnitude(cleaned, f, this.sampleRate);
+
+    for (let f = fineStart; f <= fineEnd; f += fineStep) {
+      const m = this.goertzelHannMagnitude(this.cleanedBuffer, f, this.sampleRate);
       if (m > fineBestMag) {
         fineBestMag = m;
         refinedFreq = f;
       }
     }
 
-    // تحسين عبور الصفر للنظامين الأول والثاني فقط (وليس للتتبع الترددي)
     if (useZeroCrossing && !this.bandConfig.enabled) {
-      const zcFreq = this.estimateZeroCrossingFreq(cleaned, refinedFreq, this.sampleRate);
+      const zcFreq = this.estimateZeroCrossingFreq(this.cleanedBuffer, refinedFreq, this.sampleRate);
       if (zcFreq && Math.abs(zcFreq - refinedFreq) < 12) {
         refinedFreq = zcFreq;
       }
     }
 
-    // تتبع التردد وتقليل التقلب
     if (this.trackedFreq === null) {
       this.trackedFreq = refinedFreq;
     } else {
-      const alpha = this.bandConfig.enabled ? 0.45 : 0.35;
+      const alpha = this.bandConfig.enabled ? 0.65 : 0.55;
       this.trackedFreq = this.trackedFreq + alpha * (refinedFreq - this.trackedFreq);
     }
 
@@ -311,6 +315,9 @@ class AudioFrequencyEngine {
     const N = samples.length;
     const omega = (2 * Math.PI * targetFreq) / sampleRate;
     const coeff = 2 * Math.cos(omega);
+    const cosW = Math.cos(omega);
+    const sinW = Math.sin(omega);
+
     let q0 = 0;
     let q1 = 0;
     let q2 = 0;
@@ -322,8 +329,8 @@ class AudioFrequencyEngine {
       q1 = q0;
     }
 
-    const real = q1 - q2 * Math.cos(omega);
-    const imag = q1 * Math.sin(omega);
+    const real = q1 - q2 * cosW;
+    const imag = q1 * sinW;
     return Math.sqrt(real * real + imag * imag);
   }
 
