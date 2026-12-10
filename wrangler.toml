@@ -1,0 +1,6 @@
+name = "diy-gold-detector"
+pages_build_output_dir = "www"
+
+[[kv_namespaces]]
+binding = "ANNOUNCEMENTS_KV"
+id = "f99fb4807a6d43e1963e8c31bf58e765"
