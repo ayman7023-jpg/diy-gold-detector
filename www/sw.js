@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diy-gold-detector-v2';
+const CACHE_NAME = 'diy-gold-detector-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -34,8 +34,24 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // عدم تخزين مسارات API أو لوحة الإدارة في الكاش المحلي
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')) {
+    return;
+  }
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match(event.request).then((res) => res || caches.match('./index.html') || caches.match('./'))
+        )
+    );
     return;
   }
 
