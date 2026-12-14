@@ -4,7 +4,7 @@
   "description": "تطبيق تحليل التردد الصوتي والأنظمة الثلاثة — انتاج قناة DIY GOLD DETECTOR",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#040a06",
