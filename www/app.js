@@ -40,6 +40,7 @@
   const engine = new AudioFrequencyEngine();
   let cameraStream = null;
   let jumpResetTimer = null;
+  let lastVibTs = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -82,7 +83,7 @@
     return Math.min(max, Math.max(min, val));
   }
 
-  function syncControlsFromState() {
+  function syncControlsFromState(applyBandToEngine = true) {
     $('tolSlider').value = state.toleranceHz;
     $('tolVisSlider').value = state.toleranceHz;
     $('tolValText').textContent = `${state.toleranceHz.toFixed(2)} Hz`;
@@ -110,7 +111,9 @@
     $('bandMinInput').value = state.band.minHz;
     $('bandMaxInput').value = state.band.maxHz;
 
-    engine.setBandConfig(state.band);
+    if (applyBandToEngine) {
+      engine.setBandConfig(state.band);
+    }
     updateToleranceZoneVisual();
   }
 
@@ -172,6 +175,8 @@
     });
 
     if (!state.isRunning) {
+      $('zeroClassicBtn').disabled = true;
+      $('zeroVisualBtn').disabled = true;
       $('cameraStatusText').textContent = 'متوقفة';
       $('cameraFallback').classList.remove('hidden');
       if (isClassic) {
@@ -262,7 +267,7 @@
       videoEl.srcObject = cameraStream;
       await videoEl.play().catch(() => {});
       $('cameraFallback').classList.add('hidden');
-    } catch (err) {
+    } catch (_) {
       $('cameraStatusText').textContent = 'تعذر فتح الكاميرا — القياس الصوتي مستمر';
       setErrorMessage('تعذر الوصول إلى الكاميرا الخلفية أو رُفض الإذن؛ يستمر القياس الصوتي بشكل طبيعي.');
     }
@@ -293,7 +298,7 @@
       return;
     }
 
-    // النظام الأول والثاني (مرجع ثابت + تثبيت قصير عند فقدان الإشارة)
+    // النظام الأول والثاني (مرجع ثابت f_ref + حساب Δf + تثبيت قصير عند فقدان الإشارة)
     let activeFreq = null;
     if (analysis.hasSignal && typeof analysis.frequency === 'number') {
       activeFreq = analysis.frequency;
@@ -362,6 +367,7 @@
         $('visDiff').textContent = '0.00';
         $('targetDomeGroup').setAttribute('opacity', '0');
       }
+      engine.silenceTone();
       return;
     }
 
@@ -370,13 +376,15 @@
     const diff = state.smoothedDiff;
     const absDiff = Math.abs(diff);
 
-    let classification = 'ضمن السماحية';
+    let classification = 'متوازن (ضمن السماحية)';
     let toneType = 'neutral';
+    const inTolerance = absDiff <= state.toleranceHz;
+
     if (diff > state.toleranceHz) {
-      classification = 'معدن ثمين';
+      classification = 'معدن ثمين (+Δf)';
       toneType = 'positive';
     } else if (diff < -state.toleranceHz) {
-      classification = 'معادن حديدية';
+      classification = 'معادن حديدية (-Δf)';
       toneType = 'negative';
     }
 
@@ -400,12 +408,12 @@
       $('visDiff').textContent = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}`;
 
       const isLocked = toneType !== 'neutral';
-      $('lockBadge').textContent = isLocked ? 'هدف مثبت' : 'بحث';
+      $('lockBadge').textContent = isLocked ? 'هدف مثبت' : inTolerance ? 'متوازن' : 'بحث';
       $('visLockText').classList.toggle('hidden', !isLocked);
 
       const visClassEl = $('visClass');
       if (!isLocked) {
-        visClassEl.textContent = 'لا يوجد هدف';
+        visClassEl.textContent = inTolerance ? 'متوازن' : 'لا يوجد هدف';
         visClassEl.className = 'class-tag';
         $('targetDomeGroup').setAttribute('opacity', '0');
       } else {
@@ -422,8 +430,10 @@
       }
     }
 
-    if (toneType !== 'neutral') {
-      engine.playAlertTone(state.soundEnabled, diff, state.spanHz);
+    if (inTolerance) {
+      engine.playAlertTone(state.soundEnabled, 0, state.spanHz, true);
+    } else if (toneType !== 'neutral') {
+      engine.playAlertTone(state.soundEnabled, diff, state.spanHz, false);
       triggerVibration(state.vibrationEnabled);
     } else {
       engine.silenceTone();
@@ -432,7 +442,6 @@
 
   function processTrackingMode(analysis) {
     if (!analysis.hasSignal || typeof analysis.rawSpectralFreq !== 'number') {
-      // عند فقد الإشارة تُمسح النتيجة ونقطة التتبع
       state.companionFreq = null;
       state.activeJumpUntil = 0;
       $('trackFreq').textContent = '0.000';
@@ -449,7 +458,6 @@
     const currentFreq = analysis.rawSpectralFreq;
     $('trackFreq').textContent = currentFreq.toFixed(3);
 
-    // أول قراءة بعد التشغيل أو بعد عودة الإشارة تحدد نقطة البداية دون إعلان معدن
     if (state.companionFreq === null) {
       state.companionFreq = currentFreq;
       $('trackCompanion').textContent = `${state.companionFreq.toFixed(3)} Hz`;
@@ -460,7 +468,6 @@
       return;
     }
 
-    // مقارنة مباشرة بالقراءة السابقة فقط (بدون تراكم تدريجي وبدون تفعيل عند المساواة التامة للسماحية)
     const delta = currentFreq - state.companionFreq;
     state.companionFreq = currentFreq;
     $('trackCompanion').textContent = `${state.companionFreq.toFixed(3)} Hz`;
@@ -483,7 +490,7 @@
       }, 620);
 
       renderTrackingJump(delta, jumpClass);
-      engine.playAlertTone(state.soundEnabled, delta, state.trackSpanHz);
+      engine.playAlertTone(state.soundEnabled, delta, state.trackSpanHz, false);
       triggerVibration(state.vibrationEnabled);
     } else if (performance.now() < state.activeJumpUntil) {
       renderTrackingJump(state.lastJumpDiff, state.lastJumpClass);
@@ -548,6 +555,9 @@
 
   function triggerVibration(enabled) {
     if (!enabled) return;
+    const now = performance.now();
+    if (now - lastVibTs < 350) return;
+    lastVibTs = now;
     if (typeof navigator.vibrate === 'function') {
       try { navigator.vibrate(45); } catch (_) {}
     }
@@ -559,9 +569,11 @@
     state.smoothedDiff = 0;
     $('classicRef').textContent = state.referenceFreq.toFixed(2);
     $('visRef').textContent = state.referenceFreq.toFixed(2);
+    $('classicDiff').textContent = '0.00';
+    $('classicSign').textContent = '±';
+    setBarFill($('classicBarFill'), 0, state.spanHz);
   }
 
-  // الإحصاءات الأربعة مع حفظ مؤقت وإرسال تلقائي عند عودة الإنترنت
   function recordStatEvent(type, meta = {}) {
     const eventId = `${type}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const payload = {
@@ -603,7 +615,6 @@
     } catch (_) {}
   }
 
-  // الرسالة العائمة الديناميكية من ANNOUNCEMENTS_KV
   async function loadFloatingAnnouncement() {
     if (!navigator.onLine) return;
     try {
@@ -660,55 +671,55 @@
     $('tolSlider').addEventListener('input', (e) => {
       state.toleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     $('tolVisSlider').addEventListener('input', (e) => {
       state.toleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     $('spanSlider').addEventListener('input', (e) => {
       state.spanHz = clamp(parseFloat(e.target.value) || 50, 1, 1000);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     $('smoothSlider').addEventListener('input', (e) => {
       state.smoothing = clamp(parseFloat(e.target.value) || 0.3, 0.05, 1);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     $('trackTolSlider').addEventListener('input', (e) => {
       state.trackToleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     $('trackTolInput').addEventListener('change', (e) => {
       state.trackToleranceHz = clamp(parseFloat(e.target.value) || 0, 0, 50);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     $('trackSpanSlider').addEventListener('input', (e) => {
       state.trackSpanHz = clamp(parseFloat(e.target.value) || 50, 1, 1000);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     });
 
     const syncSound = (checked) => {
       state.soundEnabled = Boolean(checked);
       if (!state.soundEnabled) engine.silenceTone();
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     };
     const syncVib = (checked) => {
       state.vibrationEnabled = Boolean(checked);
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(false);
     };
 
     $('soundToggle1').addEventListener('change', (e) => syncSound(e.target.checked));
@@ -716,7 +727,6 @@
     $('vibToggle1').addEventListener('change', (e) => syncVib(e.target.checked));
     $('vibToggle3').addEventListener('change', (e) => syncVib(e.target.checked));
 
-    // نافذة نطاق التردد المشترك
     document.querySelectorAll('.open-band-modal').forEach((btn) => {
       btn.addEventListener('click', () => {
         $('bandWarning').classList.add('hidden');
@@ -750,11 +760,10 @@
       state.companionFreq = null;
       state.smoothedDiff = 0;
       saveSettings();
-      syncControlsFromState();
+      syncControlsFromState(true);
       $('bandModal').classList.add('hidden');
     });
 
-    // زر قناة يوتيوب
     document.querySelectorAll('.open-yt-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         recordStatEvent('youtube_click', { mode: state.mode });
@@ -798,7 +807,7 @@
   }
 
   loadSettings();
-  syncControlsFromState();
+  syncControlsFromState(true);
   bindEvents();
   updateModeUI();
   recordStatEvent('app_open', {});
