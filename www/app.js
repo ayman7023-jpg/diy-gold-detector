@@ -67,6 +67,8 @@
   let cameraStream = null;
   let jumpResetTimer = null;
   let lastVibTs = 0;
+  let btAlertAudioEl = null;
+  let btAlertStreamDest = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -215,7 +217,6 @@
       return freq;
     }
 
-    // قفزة كبيرة أو تنقل يتجاوز السرعة المسموحة: التحقق من الاستقرار خلال النافذة الزمنية
     if (
       sg.candidateFreq === null ||
       sg.candidateStartTs === null ||
@@ -238,6 +239,165 @@
 
     sg.rejectedJumpCount++;
     return sg.lastAcceptedFreq;
+  }
+
+  /**
+   * التحقق من توفر جهاز إدخال بلوتوث/خارجي ومنع السقوط الصامت على الميكروفون الداخلي في وضع البلوتوث.
+   */
+  async function verifyBluetoothInputReady() {
+    state.bt.receiveOnly = true;
+    state.bt.preventOutputToBt = true;
+
+    if (!state.bt.enabled) {
+      state.bt.connected = false;
+      state.bt.status = 'disconnected';
+      return { ok: true };
+    }
+
+    state.bt.status = 'connecting';
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+      state.bt.connected = false;
+      state.bt.status = 'error';
+      return {
+        ok: false,
+        error: 'وضع البلوتوث مفعّل لكن المتصفح لا يدعم فحص أجهزة الإدخال؛ تم منع السقوط على الميكروفون الداخلي.'
+      };
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const audioInputs = devices.filter((d) => d.kind === 'audioinput');
+      const btInput = audioInputs.find((d) => {
+        const label = (d.label || '').toLowerCase();
+        return (
+          label.includes('bluetooth') ||
+          label.includes('bt') ||
+          label.includes('airpods') ||
+          label.includes('buds') ||
+          label.includes('headset') ||
+          label.includes('hands-free') ||
+          label.includes('a2dp') ||
+          label.includes('hfp')
+        );
+      });
+
+      const hasExternalCandidate = audioInputs.some((d) => {
+        const label = (d.label || '').toLowerCase();
+        const isInternal =
+          label.includes('internal') ||
+          label.includes('built-in') ||
+          label.includes('default') ||
+          label.includes('ميكروفون داخلي');
+        return Boolean(d.deviceId) && !isInternal;
+      });
+
+      if (btInput) {
+        state.bt.connected = true;
+        state.bt.status = 'connected';
+        state.bt.deviceName = btInput.label || state.bt.deviceName || 'جهاز بلوتوث';
+        return { ok: true, device: btInput };
+      }
+
+      if (state.bt.preventInternalMicFallback && !hasExternalCandidate) {
+        state.bt.connected = false;
+        state.bt.status = 'disconnected';
+        return {
+          ok: false,
+          error: 'وضع البلوتوث مفعّل ولا يوجد جهاز استقبال بلوتوث متصل؛ تم منع السقوط على الميكروفون الداخلي.'
+        };
+      }
+
+      state.bt.connected = Boolean(hasExternalCandidate);
+      state.bt.status = state.bt.connected ? 'connected' : 'disconnected';
+      return { ok: state.bt.connected };
+    } catch (_) {
+      state.bt.connected = false;
+      state.bt.status = 'error';
+      return {
+        ok: false,
+        error: 'تعذر التحقق من اتصال البلوتوث؛ تم منع استخدام الميكروفون الداخلي تلقائياً.'
+      };
+    }
+  }
+
+  /**
+   * توجيه التنبيه الصوتي لوجود فرق عن المرجعي إلى السماعة الخارجية قدر الإمكان دون إرسال صوت إلى البلوتوث.
+   */
+  async function routeAlertToExternalSpeakerIfPossible() {
+    if (!state.bt.enabled || !state.bt.externalSpeakerDiffAlert) return;
+    if (typeof navigator.mediaDevices?.enumerateDevices !== 'function') return;
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const speaker = devices.find((d) => {
+        if (d.kind !== 'audiooutput') return false;
+        const label = (d.label || '').toLowerCase();
+        const isBtOut =
+          label.includes('bluetooth') ||
+          label.includes('airpods') ||
+          label.includes('buds') ||
+          label.includes('hands-free') ||
+          label.includes('headset');
+        if (isBtOut) return false;
+        return (
+          label.includes('speaker') ||
+          label.includes('external') ||
+          label.includes('loudspeaker') ||
+          label.includes('سماعة') ||
+          d.deviceId === 'default'
+        );
+      });
+
+      if (!btAlertAudioEl && typeof Audio !== 'undefined') {
+        btAlertAudioEl = new Audio();
+        btAlertAudioEl.autoplay = true;
+        btAlertAudioEl.playsInline = true;
+      }
+
+      if (btAlertAudioEl && speaker && typeof btAlertAudioEl.setSinkId === 'function' && speaker.deviceId) {
+        await btAlertAudioEl.setSinkId(speaker.deviceId).catch(() => {});
+      }
+
+      const ctx = engine && engine.audioCtx ? engine.audioCtx : null;
+      if (ctx && typeof ctx.createMediaStreamDestination === 'function' && btAlertAudioEl) {
+        if (!btAlertStreamDest) {
+          btAlertStreamDest = ctx.createMediaStreamDestination();
+        }
+        if (btAlertAudioEl.srcObject !== btAlertStreamDest.stream) {
+          btAlertAudioEl.srcObject = btAlertStreamDest.stream;
+        }
+      }
+    } catch (_) {}
+  }
+
+  /**
+   * تشغيل التنبيه الصوتي وفق قواعد البلوتوث:
+   * - لا يُرسل أي صوت إلى قناة البلوتوث.
+   * - عند وجود فرق عن المرجعي (isBalanced === false) في وضع البلوتوث، يبقَى التنبيه الصوتي على السماعة الخارجية قدر الإمكان.
+   */
+  function emitAlertToneWithBtRules(enabled, diffValue, spanValue, isBalanced) {
+    if (!enabled) {
+      engine.silenceTone();
+      return;
+    }
+
+    if (state.bt.enabled) {
+      // منع إرسال صوت إلى البلوتوث دائماً
+      state.bt.preventOutputToBt = true;
+      state.bt.receiveOnly = true;
+
+      if (isBalanced || !state.bt.externalSpeakerDiffAlert) {
+        engine.silenceTone();
+        return;
+      }
+
+      routeAlertToExternalSpeakerIfPossible();
+      engine.playAlertTone(true, diffValue, spanValue, false);
+      return;
+    }
+
+    engine.playAlertTone(true, diffValue, spanValue, isBalanced);
   }
 
   function syncControlsFromState(applyBandToEngine = true) {
@@ -370,6 +530,23 @@
   async function startSession() {
     if (state.isRunning) return;
     setErrorMessage('');
+
+    // منع السقوط الصامت على الميكروفون الداخلي عند اختيار وضع البلوتوث
+    if (state.bt.enabled) {
+      const btCheck = await verifyBluetoothInputReady();
+      if (!btCheck.ok) {
+        state.isRunning = false;
+        updateModeUI();
+        setErrorMessage(btCheck.error);
+        return;
+      }
+      await routeAlertToExternalSpeakerIfPossible();
+    } else {
+      state.bt.connected = false;
+      state.bt.status = 'disconnected';
+      resetStepGuardState();
+    }
+
     state.isRunning = true;
     state.smoothedDiff = 0;
     state.lastValidFreq = null;
@@ -379,13 +556,20 @@
     resetStepGuardState();
     updateModeUI();
 
-    recordStatEvent('measure_start', { system: state.mode });
+    recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
 
     await startCamera();
 
     await engine.start(
       (analysis) => handleAudioAnalysis(analysis),
       (errMsg) => {
+        if (state.bt.enabled && state.bt.preventInternalMicFallback) {
+          state.bt.connected = false;
+          state.bt.status = 'error';
+          stopSession();
+          setErrorMessage(errMsg || 'تعذر استقبال إشارة البلوتوث؛ تم منع السقوط على الميكروفون الداخلي.');
+          return;
+        }
         setErrorMessage(errMsg);
       }
     );
@@ -591,9 +775,9 @@
     }
 
     if (inTolerance) {
-      engine.playAlertTone(state.soundEnabled, 0, state.spanHz, true);
+      emitAlertToneWithBtRules(state.soundEnabled, 0, state.spanHz, true);
     } else if (toneType !== 'neutral') {
-      engine.playAlertTone(state.soundEnabled, diff, state.spanHz, false);
+      emitAlertToneWithBtRules(state.soundEnabled, diff, state.spanHz, false);
       triggerVibration(state.vibrationEnabled);
     } else {
       engine.silenceTone();
@@ -650,7 +834,7 @@
       }, 620);
 
       renderTrackingJump(delta, jumpClass);
-      engine.playAlertTone(state.soundEnabled, delta, state.trackSpanHz, false);
+      emitAlertToneWithBtRules(state.soundEnabled, delta, state.trackSpanHz, false);
       triggerVibration(state.vibrationEnabled);
     } else if (performance.now() < state.activeJumpUntil) {
       renderTrackingJump(state.lastJumpDiff, state.lastJumpClass);
