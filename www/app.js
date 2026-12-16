@@ -34,6 +34,32 @@
       enabled: false,
       minHz: 14500,
       maxHz: 15000
+    },
+
+    // إعدادات وحالة وضع البلوتوث (استقبال فقط بدون إرسال صوت للبلوتوث ومنع السقوط على المايك الداخلي)
+    bt: {
+      enabled: false,
+      receiveOnly: true,
+      preventOutputToBt: true,
+      preventInternalMicFallback: true,
+      externalSpeakerDiffAlert: true,
+      connected: false,
+      deviceName: '',
+      status: 'disconnected' // 'disconnected' | 'connecting' | 'connected' | 'error'
+    },
+
+    // إعدادات وحالة حارس التدرج والاستقرار
+    stepGuard: {
+      enabled: true,
+      maxJumpHz: 300,           // رفض القفزات الفجائية المباشرة التي تتجاوز 300 Hz
+      maxRateHzPerSec: 50,      // رفض التنقل الذي يتجاوز 50 Hz/ثانية دون استقرار
+      stabilityWindowMs: 400,   // نافذة زمنية (مللي ثانية) للتحقق من استقرار الإشارة
+      stabilityMaxDeltaHz: 8,   // أقصى تغير مسموح أثناء فترة التحقق لاعتبار القراءة مستقرة
+      lastAcceptedFreq: null,
+      lastAcceptedTs: null,
+      candidateFreq: null,
+      candidateStartTs: null,
+      rejectedJumpCount: 0
     }
   };
 
@@ -61,6 +87,40 @@
         state.band.minHz = Math.max(1, Number(saved.band.minHz) || 14500);
         state.band.maxHz = Math.max(state.band.minHz + 1, Number(saved.band.maxHz) || 15000);
       }
+
+      if (saved.bt && typeof saved.bt === 'object') {
+        state.bt.enabled = Boolean(saved.bt.enabled);
+        state.bt.receiveOnly = true;
+        state.bt.preventOutputToBt = true;
+        state.bt.preventInternalMicFallback =
+          typeof saved.bt.preventInternalMicFallback === 'boolean'
+            ? saved.bt.preventInternalMicFallback
+            : true;
+        state.bt.externalSpeakerDiffAlert =
+          typeof saved.bt.externalSpeakerDiffAlert === 'boolean'
+            ? saved.bt.externalSpeakerDiffAlert
+            : true;
+        if (typeof saved.bt.deviceName === 'string') {
+          state.bt.deviceName = saved.bt.deviceName.slice(0, 80);
+        }
+      }
+
+      if (saved.stepGuard && typeof saved.stepGuard === 'object') {
+        state.stepGuard.enabled =
+          typeof saved.stepGuard.enabled === 'boolean' ? saved.stepGuard.enabled : true;
+        if (typeof saved.stepGuard.maxJumpHz === 'number') {
+          state.stepGuard.maxJumpHz = clamp(saved.stepGuard.maxJumpHz, 1, 10000);
+        }
+        if (typeof saved.stepGuard.maxRateHzPerSec === 'number') {
+          state.stepGuard.maxRateHzPerSec = clamp(saved.stepGuard.maxRateHzPerSec, 1, 5000);
+        }
+        if (typeof saved.stepGuard.stabilityWindowMs === 'number') {
+          state.stepGuard.stabilityWindowMs = clamp(saved.stepGuard.stabilityWindowMs, 50, 5000);
+        }
+        if (typeof saved.stepGuard.stabilityMaxDeltaHz === 'number') {
+          state.stepGuard.stabilityMaxDeltaHz = clamp(saved.stepGuard.stabilityMaxDeltaHz, 0.1, 500);
+        }
+      }
     } catch (_) {}
   }
 
@@ -74,7 +134,22 @@
         vibrationEnabled: state.vibrationEnabled,
         trackToleranceHz: state.trackToleranceHz,
         trackSpanHz: state.trackSpanHz,
-        band: state.band
+        band: state.band,
+        bt: {
+          enabled: state.bt.enabled,
+          receiveOnly: true,
+          preventOutputToBt: true,
+          preventInternalMicFallback: state.bt.preventInternalMicFallback,
+          externalSpeakerDiffAlert: state.bt.externalSpeakerDiffAlert,
+          deviceName: state.bt.deviceName
+        },
+        stepGuard: {
+          enabled: state.stepGuard.enabled,
+          maxJumpHz: state.stepGuard.maxJumpHz,
+          maxRateHzPerSec: state.stepGuard.maxRateHzPerSec,
+          stabilityWindowMs: state.stepGuard.stabilityWindowMs,
+          stabilityMaxDeltaHz: state.stepGuard.stabilityMaxDeltaHz
+        }
       }));
     } catch (_) {}
   }
@@ -218,6 +293,11 @@
     state.holdCounter = 0;
     state.companionFreq = null;
     state.activeJumpUntil = 0;
+    state.stepGuard.lastAcceptedFreq = null;
+    state.stepGuard.lastAcceptedTs = null;
+    state.stepGuard.candidateFreq = null;
+    state.stepGuard.candidateStartTs = null;
+    state.stepGuard.rejectedJumpCount = 0;
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode });
@@ -418,7 +498,7 @@
         $('targetDomeGroup').setAttribute('opacity', '0');
       } else {
         visClassEl.textContent = classification;
-        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : 'class-negative');
+        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative');
         const color = toneType === 'positive' ? '#22c55e' : '#eab308';
         const scale = 0.55 + (strengthPct / 100) * 0.85;
         const opacity = clamp(0.28 + (strengthPct / 100) * 0.72, 0.28, 1);
