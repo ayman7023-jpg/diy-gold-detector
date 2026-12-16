@@ -506,6 +506,8 @@ input[type="range"] {
 .modal-card {
   width: 100%;
   max-width: 390px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   background: var(--bg-card);
   border: 1px solid var(--border-thin);
   border-radius: var(--radius-md);
@@ -513,6 +515,11 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+#btModal .modal-card b,
+#btModal #btStatusText {
+  color: var(--accent-green);
 }
 
 .modal-head {
