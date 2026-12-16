@@ -48,7 +48,7 @@
       status: 'disconnected' // 'disconnected' | 'connecting' | 'connected' | 'error'
     },
 
-    // إعدادات وحالة حارس التدرج والاستقرار
+    // إعدادات وحالة حارس التدرج والاستقرار (يفعّل فقط عند تفعيل وربط البلوتوث)
     stepGuard: {
       enabled: true,
       maxJumpHz: 300,           // رفض القفزات الفجائية المباشرة التي تتجاوز 300 Hz
@@ -156,6 +156,88 @@
 
   function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
+  }
+
+  function resetStepGuardState() {
+    state.stepGuard.lastAcceptedFreq = null;
+    state.stepGuard.lastAcceptedTs = null;
+    state.stepGuard.candidateFreq = null;
+    state.stepGuard.candidateStartTs = null;
+    state.stepGuard.rejectedJumpCount = 0;
+  }
+
+  function isBluetoothGuardActive() {
+    return Boolean(
+      state.bt &&
+      state.bt.enabled &&
+      state.bt.connected &&
+      state.stepGuard &&
+      state.stepGuard.enabled
+    );
+  }
+
+  /**
+   * حارس التدرج والاستقرار:
+   * يعمل فقط عند تفعيل وربط البلوتوث؛ وعند عدم ربط البلوتوث يُعاد التردد كما هو دون تقييد.
+   */
+  function applyStepGuard(freq, nowMs = performance.now()) {
+    if (typeof freq !== 'number' || !Number.isFinite(freq)) {
+      return freq;
+    }
+
+    if (!isBluetoothGuardActive()) {
+      resetStepGuardState();
+      return freq;
+    }
+
+    const sg = state.stepGuard;
+
+    if (sg.lastAcceptedFreq === null || sg.lastAcceptedTs === null) {
+      sg.lastAcceptedFreq = freq;
+      sg.lastAcceptedTs = nowMs;
+      sg.candidateFreq = null;
+      sg.candidateStartTs = null;
+      return freq;
+    }
+
+    const dtSec = Math.max(0.016, (nowMs - sg.lastAcceptedTs) / 1000);
+    const deltaFreq = Math.abs(freq - sg.lastAcceptedFreq);
+    const rateHzPerSec = deltaFreq / dtSec;
+
+    const exceedsDirectJump = deltaFreq > sg.maxJumpHz;
+    const exceedsRate = rateHzPerSec > sg.maxRateHzPerSec;
+
+    if (!exceedsDirectJump && !exceedsRate) {
+      sg.lastAcceptedFreq = freq;
+      sg.lastAcceptedTs = nowMs;
+      sg.candidateFreq = null;
+      sg.candidateStartTs = null;
+      return freq;
+    }
+
+    // قفزة كبيرة أو تنقل يتجاوز السرعة المسموحة: التحقق من الاستقرار خلال النافذة الزمنية
+    if (
+      sg.candidateFreq === null ||
+      sg.candidateStartTs === null ||
+      Math.abs(freq - sg.candidateFreq) > sg.stabilityMaxDeltaHz
+    ) {
+      sg.candidateFreq = freq;
+      sg.candidateStartTs = nowMs;
+      sg.rejectedJumpCount++;
+      return sg.lastAcceptedFreq;
+    }
+
+    const elapsedCandidateMs = nowMs - sg.candidateStartTs;
+    if (elapsedCandidateMs >= sg.stabilityWindowMs) {
+      sg.lastAcceptedFreq = freq;
+      sg.lastAcceptedTs = nowMs;
+      sg.candidateFreq = null;
+      sg.candidateStartTs = null;
+      return freq;
+    }
+
+    sg.rejectedJumpCount++;
+    return sg.lastAcceptedFreq;
   }
 
   function syncControlsFromState(applyBandToEngine = true) {
@@ -281,6 +363,7 @@
     state.holdCounter = 0;
     state.companionFreq = null;
     state.activeJumpUntil = 0;
+    resetStepGuardState();
     updateModeUI();
   }
 
@@ -293,11 +376,7 @@
     state.holdCounter = 0;
     state.companionFreq = null;
     state.activeJumpUntil = 0;
-    state.stepGuard.lastAcceptedFreq = null;
-    state.stepGuard.lastAcceptedTs = null;
-    state.stepGuard.candidateFreq = null;
-    state.stepGuard.candidateStartTs = null;
-    state.stepGuard.rejectedJumpCount = 0;
+    resetStepGuardState();
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode });
@@ -320,6 +399,7 @@
 
   async function stopSession() {
     state.isRunning = false;
+    resetStepGuardState();
     engine.stop();
     stopCamera();
     if (jumpResetTimer) {
@@ -381,7 +461,7 @@
     // النظام الأول والثاني (مرجع ثابت f_ref + حساب Δf + تثبيت قصير عند فقدان الإشارة)
     let activeFreq = null;
     if (analysis.hasSignal && typeof analysis.frequency === 'number') {
-      activeFreq = analysis.frequency;
+      activeFreq = applyStepGuard(analysis.frequency);
       state.lastValidFreq = activeFreq;
       state.holdCounter = 0;
     } else if (state.lastValidFreq !== null && state.holdCounter < state.maxHoldUpdates) {
@@ -535,7 +615,7 @@
       return;
     }
 
-    const currentFreq = analysis.rawSpectralFreq;
+    const currentFreq = applyStepGuard(analysis.rawSpectralFreq);
     $('trackFreq').textContent = currentFreq.toFixed(3);
 
     if (state.companionFreq === null) {
