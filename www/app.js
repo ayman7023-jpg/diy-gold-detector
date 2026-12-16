@@ -383,7 +383,6 @@
     }
 
     if (state.bt.enabled) {
-      // منع إرسال صوت إلى البلوتوث دائماً
       state.bt.preventOutputToBt = true;
       state.bt.receiveOnly = true;
 
@@ -427,6 +426,10 @@
     $('bandEnabledInput').checked = state.band.enabled;
     $('bandMinInput').value = state.band.minHz;
     $('bandMaxInput').value = state.band.maxHz;
+
+    if (typeof engine.setBluetoothConfig === 'function') {
+      engine.setBluetoothConfig(state.bt);
+    }
 
     if (applyBandToEngine) {
       engine.setBandConfig(state.band);
@@ -531,6 +534,10 @@
     if (state.isRunning) return;
     setErrorMessage('');
 
+    if (typeof engine.setBluetoothConfig === 'function') {
+      engine.setBluetoothConfig(state.bt);
+    }
+
     // منع السقوط الصامت على الميكروفون الداخلي عند اختيار وضع البلوتوث
     if (state.bt.enabled) {
       const btCheck = await verifyBluetoothInputReady();
@@ -571,8 +578,18 @@
           return;
         }
         setErrorMessage(errMsg);
-      }
+      },
+      { bluetooth: { ...state.bt } }
     );
+
+    if (state.bt.enabled && !state.isRunning) {
+      return;
+    }
+
+    if (state.bt.enabled && engine.isRunning) {
+      state.bt.connected = true;
+      state.bt.status = 'connected';
+    }
 
     if (engine.sampleRate > 0) {
       const nyq = (engine.sampleRate / 2).toFixed(0);
@@ -584,6 +601,13 @@
   async function stopSession() {
     state.isRunning = false;
     resetStepGuardState();
+    if (!state.bt.enabled) {
+      state.bt.connected = false;
+      state.bt.status = 'disconnected';
+    } else {
+      state.bt.connected = false;
+      state.bt.status = 'disconnected';
+    }
     engine.stop();
     stopCamera();
     if (jumpResetTimer) {
