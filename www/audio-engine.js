@@ -6,6 +6,8 @@ class AudioFrequencyEngine {
     this.processorNode = null;
     this.beepOsc = null;
     this.beepGain = null;
+    this.alertAudioEl = null;
+    this.alertStreamDest = null;
 
     this.isRunning = false;
     this.sampleRate = 0;
@@ -29,6 +31,14 @@ class AudioFrequencyEngine {
       maxHz: 15000
     };
 
+    this.btConfig = {
+      enabled: false,
+      receiveOnly: true,
+      preventOutputToBt: true,
+      preventInternalMicFallback: true,
+      externalSpeakerDiffAlert: true
+    };
+
     // حساسية عالية لالتقاط الإشارات المنخفضة بسرعة
     this.minSignalRms = 0.0006;
     this.trackedFreq = null;
@@ -38,26 +48,166 @@ class AudioFrequencyEngine {
 
   setBandConfig(config) {
     this.bandConfig = {
-      enabled: Boolean(config.enabled),
-      minHz: Number(config.minHz) || 14500,
-      maxHz: Number(config.maxHz) || 15000
+      enabled: Boolean(config && config.enabled),
+      minHz: Number(config && config.minHz) || 14500,
+      maxHz: Number(config && config.maxHz) || 15000
     };
     this.trackedFreq = null;
+  }
+
+  setBluetoothConfig(config) {
+    this.btConfig = {
+      enabled: Boolean(config && config.enabled),
+      receiveOnly: true,
+      preventOutputToBt: true,
+      preventInternalMicFallback:
+        config && typeof config.preventInternalMicFallback === 'boolean'
+          ? config.preventInternalMicFallback
+          : true,
+      externalSpeakerDiffAlert:
+        config && typeof config.externalSpeakerDiffAlert === 'boolean'
+          ? config.externalSpeakerDiffAlert
+          : true
+    };
   }
 
   resetTracker() {
     this.trackedFreq = null;
   }
 
-  async start(onAnalysis, onError) {
+  async resolveBluetoothAudioInput() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+      return {
+        ok: false,
+        error: 'وضع البلوتوث مفعّل لكن المتصفح لا يدعم فحص أجهزة الإدخال؛ تم منع السقوط على الميكروفون الداخلي.'
+      };
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((d) => d.kind === 'audioinput');
+      const btInput = inputs.find((d) => {
+        const label = (d.label || '').toLowerCase();
+        return (
+          label.includes('bluetooth') ||
+          label.includes('bt') ||
+          label.includes('airpods') ||
+          label.includes('buds') ||
+          label.includes('headset') ||
+          label.includes('hands-free') ||
+          label.includes('a2dp') ||
+          label.includes('hfp')
+        );
+      });
+
+      if (btInput) {
+        return { ok: true, deviceId: btInput.deviceId || null };
+      }
+
+      const externalInput = inputs.find((d) => {
+        const label = (d.label || '').toLowerCase();
+        const isInternal =
+          label.includes('internal') ||
+          label.includes('built-in') ||
+          label.includes('default') ||
+          label.includes('ميكروفون داخلي');
+        return Boolean(d.deviceId) && !isInternal;
+      });
+
+      if (externalInput) {
+        return { ok: true, deviceId: externalInput.deviceId };
+      }
+
+      if (this.btConfig.preventInternalMicFallback) {
+        return {
+          ok: false,
+          error: 'وضع البلوتوث مفعّل ولا يوجد مدخل صوت بلوتوث متصل؛ تم منع السقوط على الميكروفون الداخلي.'
+        };
+      }
+
+      return { ok: true, deviceId: null };
+    } catch (_) {
+      return {
+        ok: false,
+        error: 'تعذر التحقق من مدخل البلوتوث؛ تم منع استخدام الميكروفون الداخلي تلقائياً.'
+      };
+    }
+  }
+
+  async routeAlertOutputToExternalSpeaker() {
+    if (!this.btConfig.enabled || !this.btConfig.externalSpeakerDiffAlert) return;
+    if (!this.audioCtx || typeof this.audioCtx.createMediaStreamDestination !== 'function') return;
+    if (typeof Audio === 'undefined') return;
+
+    try {
+      if (!this.alertStreamDest) {
+        this.alertStreamDest = this.audioCtx.createMediaStreamDestination();
+      }
+      if (!this.alertAudioEl) {
+        this.alertAudioEl = new Audio();
+        this.alertAudioEl.autoplay = true;
+        this.alertAudioEl.playsInline = true;
+      }
+      if (this.alertAudioEl.srcObject !== this.alertStreamDest.stream) {
+        this.alertAudioEl.srcObject = this.alertStreamDest.stream;
+      }
+
+      if (
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.enumerateDevices === 'function' &&
+        typeof this.alertAudioEl.setSinkId === 'function'
+      ) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const speakerOut = devices.find((d) => {
+          if (d.kind !== 'audiooutput') return false;
+          const label = (d.label || '').toLowerCase();
+          const isBtOut =
+            label.includes('bluetooth') ||
+            label.includes('airpods') ||
+            label.includes('buds') ||
+            label.includes('hands-free') ||
+            label.includes('headset');
+          if (isBtOut) return false;
+          return (
+            label.includes('speaker') ||
+            label.includes('external') ||
+            label.includes('loudspeaker') ||
+            label.includes('سماعة') ||
+            d.deviceId === 'default'
+          );
+        });
+
+        if (speakerOut && speakerOut.deviceId) {
+          await this.alertAudioEl.setSinkId(speakerOut.deviceId).catch(() => {});
+        }
+      }
+
+      await this.alertAudioEl.play().catch(() => {});
+    } catch (_) {}
+  }
+
+  async start(onAnalysis, onError, options = {}) {
     if (this.isRunning) return;
     this.onAnalysis = onAnalysis;
     this.onError = onError;
+
+    if (options && options.bluetooth) {
+      this.setBluetoothConfig(options.bluetooth);
+    }
 
     try {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AudioContextClass) {
         throw new Error('المتصفح أو الجهاز لا يدعم الوصول إلى مدخل الصوت.');
+      }
+
+      let selectedInputId = null;
+      if (this.btConfig.enabled) {
+        const btCheck = await this.resolveBluetoothAudioInput();
+        if (!btCheck.ok) {
+          throw new Error(btCheck.error);
+        }
+        selectedInputId = btCheck.deviceId;
       }
 
       const audioConstraints = {
@@ -68,10 +218,27 @@ class AudioFrequencyEngine {
         sampleRate: { ideal: 48000 }
       };
 
+      if (this.btConfig.enabled && selectedInputId) {
+        audioConstraints.deviceId = { exact: selectedInputId };
+      }
+
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: audioConstraints,
         video: false
       });
+
+      // تأكيد إضافي في وضع البلوتوث: التحقق من أن المسار المفتوح ليس ميكروفوناً داخلياً صامتاً
+      if (this.btConfig.enabled && this.btConfig.preventInternalMicFallback) {
+        const track = this.mediaStream.getAudioTracks()[0];
+        const trackLabel = ((track && track.label) || '').toLowerCase();
+        const looksLikeInternalMic =
+          trackLabel.includes('built-in microphone') ||
+          trackLabel.includes('internal microphone') ||
+          trackLabel.includes('ميكروفون داخلي');
+        if (!track || looksLikeInternalMic) {
+          throw new Error('لم يتم تأكيد قناة إدخال البلوتوث؛ تم منع السقوط على الميكروفون الداخلي.');
+        }
+      }
 
       this.audioCtx = new AudioContextClass();
       if (this.audioCtx.state === 'suspended') {
@@ -99,6 +266,10 @@ class AudioFrequencyEngine {
       this.processorNode.connect(this.audioCtx.destination);
 
       this.setupToneGenerator();
+      if (this.btConfig.enabled && this.btConfig.externalSpeakerDiffAlert) {
+        await this.routeAlertOutputToExternalSpeaker();
+      }
+
       this.isRunning = true;
     } catch (err) {
       this.stop();
@@ -117,7 +288,21 @@ class AudioFrequencyEngine {
       this.beepOsc.frequency.value = 600;
       this.beepGain.gain.value = 0;
       this.beepOsc.connect(this.beepGain);
-      this.beepGain.connect(this.audioCtx.destination);
+
+      // في وضع البلوتوث: عدم إرسال صوت إلى البلوتوث، وتوجيه التنبيه للسماعة الخارجية قدر الإمكان
+      if (this.btConfig.enabled && this.btConfig.preventOutputToBt) {
+        if (
+          this.btConfig.externalSpeakerDiffAlert &&
+          typeof this.audioCtx.createMediaStreamDestination === 'function'
+        ) {
+          this.alertStreamDest = this.audioCtx.createMediaStreamDestination();
+          this.beepGain.connect(this.alertStreamDest);
+          this.routeAlertOutputToExternalSpeaker();
+        }
+      } else {
+        this.beepGain.connect(this.audioCtx.destination);
+      }
+
       this.beepOsc.start();
     } catch (_) {
       this.beepOsc = null;
@@ -125,11 +310,21 @@ class AudioFrequencyEngine {
     }
   }
 
-  playAlertTone(enabled, signedDiff, spanHz) {
+  playAlertTone(enabled, signedDiff, spanHz, isBalanced = false) {
     if (!enabled || !this.beepOsc || !this.beepGain || !this.audioCtx) {
       this.silenceTone();
       return;
     }
+
+    if (this.btConfig.enabled && (isBalanced || !this.btConfig.externalSpeakerDiffAlert)) {
+      this.silenceTone();
+      return;
+    }
+
+    if (this.btConfig.enabled && this.btConfig.externalSpeakerDiffAlert) {
+      this.routeAlertOutputToExternalSpeaker();
+    }
+
     const norm = Math.min(1, Math.abs(signedDiff) / Math.max(1, spanHz));
     const baseFreq = signedDiff >= 0 ? 1100 : 420;
     const shift = signedDiff >= 0 ? norm * 2200 : -norm * 250;
@@ -159,6 +354,15 @@ class AudioFrequencyEngine {
       try { this.beepGain.disconnect(); } catch (_) {}
       this.beepGain = null;
     }
+    if (this.alertAudioEl) {
+      try {
+        this.alertAudioEl.pause();
+        this.alertAudioEl.srcObject = null;
+      } catch (_) {}
+      this.alertAudioEl = null;
+    }
+    this.alertStreamDest = null;
+
     if (this.processorNode) {
       try { this.processorNode.disconnect(); } catch (_) {}
       this.processorNode.onaudioprocess = null;
