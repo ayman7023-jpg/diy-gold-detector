@@ -591,3 +591,19 @@ input[type="range"] {
 .hidden {
   display: none !important;
 }
+
+#domeSvg {
+  overflow: visible;
+}
+
+#targetDomeGroup {
+  transform-box: view-box;
+  transform-origin: 110px 96px;
+  transition: transform 140ms ease-out, opacity 140ms ease-out;
+}
+
+#targetDomeGroup path,
+#targetDomeGroup ellipse {
+  stroke-linecap: round;
+  transition: opacity 140ms ease-out, transform 140ms ease-out, stroke 140ms ease-out;
+}
