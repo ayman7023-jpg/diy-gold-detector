@@ -21,6 +21,10 @@
     soundEnabled: false,
     vibrationEnabled: false,
 
+    // مؤشرات الكاشف المرئي الإضافية (المسار والذروة التقديرية والنبض)
+    visualPeakAbsDiff: 0,
+    visualPulsePhase: false,
+
     // إعدادات النظام الثالث (التتبع الترددي)
     trackToleranceHz: 0.5,
     trackSpanHz: 50,
@@ -204,6 +208,73 @@
     state.pulseBehavior.lastPulseTs = null;
   }
 
+  function resetVisualIndicators(resetPeak = true) {
+    if (resetPeak) {
+      state.visualPeakAbsDiff = 0;
+    }
+    state.visualPulsePhase = false;
+
+    const trendBadge = $('visTrendBadge');
+    if (trendBadge) {
+      trendBadge.textContent = `المسار: -- • الذروة: ${state.visualPeakAbsDiff.toFixed(2)}`;
+    }
+
+    const pulseCore = $('visPulseCore');
+    if (pulseCore) {
+      pulseCore.setAttribute('r', '7');
+      pulseCore.setAttribute('opacity', '0.22');
+      pulseCore.setAttribute('stroke', '#38bdf8');
+    }
+
+    const peakMarker = $('visPeakMarker');
+    if (peakMarker) {
+      peakMarker.setAttribute('opacity', '0');
+    }
+  }
+
+  function getTrendLabelAr(trend) {
+    if (trend === 'rising') return 'تزايد تدريجي';
+    if (trend === 'falling') return 'تناقص تدريجي';
+    if (trend === 'steady') return 'شبه ثابت';
+    return '--';
+  }
+
+  function updateVisualExtraIndicators(absDiff, isLocked, toneType) {
+    if (absDiff > state.visualPeakAbsDiff) {
+      state.visualPeakAbsDiff = absDiff;
+    }
+
+    state.visualPulsePhase = !state.visualPulsePhase;
+    const trendLabel = getTrendLabelAr(state.pulseBehavior.confirmedTrend);
+    const trendBadge = $('visTrendBadge');
+    if (trendBadge) {
+      trendBadge.textContent = `المسار: ${trendLabel} • الذروة: ${state.visualPeakAbsDiff.toFixed(2)}`;
+    }
+
+    const activeColor = toneType === 'positive' ? '#22c55e' : toneType === 'negative' ? '#eab308' : '#38bdf8';
+    const pulseCore = $('visPulseCore');
+    if (pulseCore) {
+      const rVal = state.visualPulsePhase ? (isLocked ? '12' : '9.5') : (isLocked ? '8' : '7');
+      const opVal = isLocked ? (state.visualPulsePhase ? '0.9' : '0.45') : (state.visualPulsePhase ? '0.45' : '0.2');
+      pulseCore.setAttribute('r', rVal);
+      pulseCore.setAttribute('opacity', opVal);
+      pulseCore.setAttribute('stroke', activeColor);
+    }
+
+    const peakMarker = $('visPeakMarker');
+    if (peakMarker) {
+      if (state.visualPeakAbsDiff > 0) {
+        const ratio = clamp(state.visualPeakAbsDiff / Math.max(1, state.spanHz), 0, 1);
+        const cy = (88 - ratio * 28).toFixed(1);
+        peakMarker.setAttribute('cy', cy);
+        peakMarker.setAttribute('fill', activeColor);
+        peakMarker.setAttribute('opacity', '0.9');
+      } else {
+        peakMarker.setAttribute('opacity', '0');
+      }
+    }
+  }
+
   function isBluetoothGuardActive() {
     return Boolean(
       state.bt &&
@@ -334,7 +405,6 @@
       return { accepted: false, freq: pb.lastConfirmedFreq, trend: pb.confirmedTrend };
     }
 
-    // إذا انقطعت الضربات لفترة أطول من الحد المسموح نبدأ سلسلة جديدة
     if (pb.lastPulseTs !== null && (nowMs - pb.lastPulseTs) > pb.maxGapMs) {
       pb.history = [];
     }
@@ -343,7 +413,6 @@
     const prev = pb.history.length ? pb.history[pb.history.length - 1] : null;
 
     if (prev && Math.abs(freq - prev.freq) > pb.maxStepHz) {
-      // قفزة فجائية غريبة عن التدرج المعتاد: لا تُعتمد وتبدأ مراقبة جديدة من القراءة السابقة أو يتم رفضها
       return { accepted: false, freq: pb.lastConfirmedFreq, trend: pb.confirmedTrend };
     }
 
@@ -357,7 +426,6 @@
       return { accepted: false, freq: pb.lastConfirmedFreq, trend: 'none' };
     }
 
-    // تصنيف المسار بين القراءات المتتابعة في السلسلة
     let risingSteps = 0;
     let fallingSteps = 0;
     let steadySteps = 0;
@@ -383,7 +451,6 @@
     } else if (risingSteps === 0 && fallingSteps >= 1) {
       trend = 'falling';
     } else {
-      // تذبذب عشوائي متعاكس (ارتفاع ثم هبوط عشوائي) لا يطابق سلوك الدارة المعتمد
       return { accepted: false, freq: pb.lastConfirmedFreq, trend: pb.confirmedTrend };
     }
 
@@ -679,6 +746,7 @@
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
         $('targetDomeGroup').setAttribute('opacity', '0');
+        resetVisualIndicators(true);
       } else if (isTracking) {
         $('trackClass').textContent = 'متوقف';
         $('trackClass').className = 'class-tag';
@@ -698,6 +766,7 @@
     state.activeJumpUntil = 0;
     resetStepGuardState();
     resetPulseBehaviorState();
+    resetVisualIndicators(true);
     updateModeUI();
   }
 
@@ -709,7 +778,6 @@
       engine.setBluetoothConfig(state.bt);
     }
 
-    // منع السقوط الصامت على الميكروفون الداخلي عند اختيار وضع البلوتوث
     if (state.bt.enabled) {
       const btCheck = await verifyBluetoothInputReady();
       if (!btCheck.ok) {
@@ -734,6 +802,7 @@
     state.activeJumpUntil = 0;
     resetStepGuardState();
     resetPulseBehaviorState();
+    resetVisualIndicators(true);
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
@@ -777,6 +846,7 @@
     state.isRunning = false;
     resetStepGuardState();
     resetPulseBehaviorState();
+    resetVisualIndicators(true);
     state.bt.connected = false;
     state.bt.status = 'disconnected';
     updateBluetoothStatusUI();
@@ -887,6 +957,7 @@
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
         $('targetDomeGroup').setAttribute('opacity', '0');
+        resetVisualIndicators(false);
       }
       return;
     }
@@ -918,6 +989,7 @@
         $('visDepthSub').textContent = '0.0m';
         $('visDiff').textContent = '0.00';
         $('targetDomeGroup').setAttribute('opacity', '0');
+        updateVisualExtraIndicators(0, false, 'neutral');
       }
       engine.silenceTone();
       return;
@@ -980,6 +1052,8 @@
         domeGroup.setAttribute('opacity', opacity.toFixed(2));
         domeGroup.setAttribute('transform', `translate(110 95) scale(${scale.toFixed(2)}) translate(-110 -95)`);
       }
+
+      updateVisualExtraIndicators(absDiff, isLocked, toneType);
     }
 
     if (inTolerance) {
@@ -1125,6 +1199,7 @@
     if (state.lastValidFreq === null) return;
     state.referenceFreq = state.lastValidFreq;
     state.smoothedDiff = 0;
+    resetVisualIndicators(true);
     $('classicRef').textContent = state.referenceFreq.toFixed(2);
     $('visRef').textContent = state.referenceFreq.toFixed(2);
     $('classicDiff').textContent = '0.00';
