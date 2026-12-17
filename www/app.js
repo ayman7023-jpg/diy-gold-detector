@@ -209,31 +209,32 @@
     state.pulseBehavior.lastPulseTs = null;
   }
 
-  function applyArcsVisual(arcCount, color) {
-    // الأقواس المتحركة من 1 إلى 7: يبدأ من 2 قوس ويصل إلى 7 أقواس مع زيادة التغير
+  function applyArcsVisual(arcCount, color, showGroup = true) {
+    const activeColor = color || '#22c55e';
+    const count = clamp(Math.round(arcCount), 2, 7);
+
+    // القوسان الأساسيان (1 و 2) يظهران دائماً ضمن المجموعة عند تفعيلها، ومن 3 إلى 7 يظهران تدريجياً
     const arcs = [
-      { id: 'domeArc1', minCount: 1, op: '0.95' },
-      { id: 'domeArc2', minCount: 2, op: '0.90' },
-      { id: 'domeArc3', minCount: 3, op: '0.85' },
-      { id: 'domeArc4', minCount: 4, op: '0.80' },
-      { id: 'domeArc5', minCount: 5, op: '0.75' },
-      { id: 'domeArc6', minCount: 6, op: '0.70' },
-      { id: 'domeArc7', minCount: 7, op: '0.65' }
+      { id: 'domeArc1', minCount: 1, op: '1' },
+      { id: 'domeArc2', minCount: 2, op: '0.95' },
+      { id: 'domeArc3', minCount: 3, op: '0.9' },
+      { id: 'domeArc4', minCount: 4, op: '0.85' },
+      { id: 'domeArc5', minCount: 5, op: '0.8' },
+      { id: 'domeArc6', minCount: 6, op: '0.75' },
+      { id: 'domeArc7', minCount: 7, op: '0.7' }
     ];
 
     arcs.forEach((arc) => {
       const el = $(arc.id);
       if (!el) return;
-      const active = arcCount >= arc.minCount;
-      if (color) {
-        el.setAttribute('stroke', color);
-      }
-      el.setAttribute('opacity', active ? arc.op : '0');
+      el.setAttribute('stroke', activeColor);
+      el.setAttribute('opacity', showGroup && count >= arc.minCount ? arc.op : '0');
     });
 
     const ring = $('domeRing');
-    if (ring && color) {
-      ring.setAttribute('stroke', color);
+    if (ring) {
+      ring.setAttribute('stroke', activeColor);
+      ring.setAttribute('opacity', showGroup ? '0.85' : '0');
     }
   }
 
@@ -243,7 +244,7 @@
     }
     state.visualPulsePhase = false;
     state.visualArcCount = 2;
-    applyArcsVisual(2, '#22c55e');
+    applyArcsVisual(2, '#22c55e', false);
 
     const trendBadge = $('visTrendBadge');
     if (trendBadge) {
@@ -253,7 +254,7 @@
     const pulseCore = $('visPulseCore');
     if (pulseCore) {
       pulseCore.setAttribute('r', '7');
-      pulseCore.setAttribute('opacity', '0.22');
+      pulseCore.setAttribute('opacity', '0.25');
       pulseCore.setAttribute('stroke', '#38bdf8');
     }
 
@@ -292,23 +293,22 @@
       pulseCore.setAttribute('stroke', activeColor);
     }
 
-    // عند تجاوز السماحية (isLocked) يتدرج عدد الأقواس من 2 إلى 7 حسب نسبة القوة
     if (isLocked) {
       const computedArcs = Math.round(2 + (clamp(strengthPct, 0, 100) / 100) * 5);
       state.visualArcCount = clamp(computedArcs, 2, 7);
     } else {
       state.visualArcCount = 2;
     }
-    applyArcsVisual(state.visualArcCount, activeColor);
+    applyArcsVisual(state.visualArcCount, activeColor, isLocked);
 
     const peakMarker = $('visPeakMarker');
     if (peakMarker) {
-      if (state.visualPeakAbsDiff > 0) {
+      if (isLocked && state.visualPeakAbsDiff > 0) {
         const ratio = clamp(state.visualPeakAbsDiff / Math.max(1, state.spanHz), 0, 1);
         const cy = (88 - ratio * 28).toFixed(1);
         peakMarker.setAttribute('cy', cy);
         peakMarker.setAttribute('fill', activeColor);
-        peakMarker.setAttribute('opacity', '0.9');
+        peakMarker.setAttribute('opacity', '0.95');
       } else {
         peakMarker.setAttribute('opacity', '0');
       }
@@ -365,10 +365,6 @@
     }
   }
 
-  /**
-   * حارس التدرج والاستقرار:
-   * يعمل فقط عند تفعيل وربط البلوتوث؛ وعند عدم ربط البلوتوث يُعاد التردد كما هو دون تقييد.
-   */
   function applyStepGuard(freq, nowMs = performance.now()) {
     if (typeof freq !== 'number' || !Number.isFinite(freq)) {
       return freq;
@@ -428,12 +424,6 @@
     return sg.lastAcceptedFreq;
   }
 
-  /**
-   * مرشح سلوك التردد المعتمد:
-   * لا يعتمد التردد إلا إذا تحقق:
-   * 1) وجود ضربات/قراءات متتابعة ضمن maxGapMs
-   * 2) اتجاه متماسك: شبه ثابت (steady) أو زيادة تدريجية (rising) أو نقصان تدريجي (falling)
-   */
   function applyPulseBehaviorFilter(freq, nowMs = performance.now()) {
     const pb = state.pulseBehavior;
     if (!pb.enabled) {
@@ -1063,22 +1053,24 @@
       $('visLockText').classList.toggle('hidden', !isLocked);
 
       const visClassEl = $('visClass');
+      const domeGroup = $('targetDomeGroup');
       if (!isLocked) {
         visClassEl.textContent = inTolerance ? 'متوازن' : 'لا يوجد هدف';
         visClassEl.className = 'class-tag';
-        $('targetDomeGroup').setAttribute('opacity', '0');
+        if (domeGroup) domeGroup.setAttribute('opacity', '0');
+        updateVisualExtraIndicators(absDiff, false, 'neutral', 0);
       } else {
         visClassEl.textContent = classification;
         visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
         const color = toneType === 'positive' ? '#22c55e' : '#eab308';
-        const scale = 0.55 + (strengthPct / 100) * 0.85;
-        const opacity = clamp(0.32 + (strengthPct / 100) * 0.68, 0.32, 1);
-        const domeGroup = $('targetDomeGroup');
-        domeGroup.setAttribute('opacity', opacity.toFixed(2));
-        domeGroup.setAttribute('transform', `translate(110 96) scale(${scale.toFixed(2)}) translate(-110 -96)`);
+        const scale = 0.65 + (strengthPct / 100) * 0.85;
+        const opacity = clamp(0.45 + (strengthPct / 100) * 0.55, 0.45, 1);
+        if (domeGroup) {
+          domeGroup.setAttribute('opacity', opacity.toFixed(2));
+          domeGroup.setAttribute('transform', `translate(110 96) scale(${scale.toFixed(2)}) translate(-110 -96)`);
+        }
+        updateVisualExtraIndicators(absDiff, true, toneType, strengthPct);
       }
-
-      updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct);
     }
 
     if (inTolerance) {
@@ -1527,20 +1519,4 @@
       banner.classList.add('hidden');
     });
 
-    window.addEventListener('online', () => {
-      flushPendingStats();
-      loadFloatingAnnouncement();
-    });
-
-    window.addEventListener('appinstalled', () => {
-      recordStatEvent('app_installed', {});
-    });
-  }
-
-  loadSettings();
-  syncControlsFromState(true);
-  bindEvents();
-  updateModeUI();
-  recordStatEvent('app_open', {});
-  loadFloatingAnnouncement();
-})();
+    window.addEventListener('
