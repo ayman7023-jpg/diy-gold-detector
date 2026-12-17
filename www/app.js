@@ -21,9 +21,10 @@
     soundEnabled: false,
     vibrationEnabled: false,
 
-    // مؤشرات الكاشف المرئي الإضافية (المسار والذروة التقديرية والنبض)
+    // مؤشرات الكاشف المرئي الإضافية (المسار والذروة التقديرية والنبض وعدد الأقواس)
     visualPeakAbsDiff: 0,
     visualPulsePhase: false,
+    visualArcCount: 2,
 
     // إعدادات النظام الثالث (التتبع الترددي)
     trackToleranceHz: 0.5,
@@ -208,11 +209,34 @@
     state.pulseBehavior.lastPulseTs = null;
   }
 
+  function applyArcCountVisual(arcCount, color) {
+    // الأقواس 1 و 2 هما domeShell و domeRing، والأقواس الإضافية من 3 إلى 7 تضاف تدريجياً
+    const extraArcs = [
+      { id: 'domeArc3', minCount: 3, op: '0.78' },
+      { id: 'domeArc4', minCount: 4, op: '0.72' },
+      { id: 'domeArc5', minCount: 5, op: '0.66' },
+      { id: 'domeArc6', minCount: 6, op: '0.60' },
+      { id: 'domeArc7', minCount: 7, op: '0.55' }
+    ];
+
+    extraArcs.forEach((arc) => {
+      const el = $(arc.id);
+      if (!el) return;
+      const active = arcCount >= arc.minCount;
+      if (color) {
+        el.setAttribute('stroke', color);
+      }
+      el.setAttribute('opacity', active ? arc.op : '0');
+    });
+  }
+
   function resetVisualIndicators(resetPeak = true) {
     if (resetPeak) {
       state.visualPeakAbsDiff = 0;
     }
     state.visualPulsePhase = false;
+    state.visualArcCount = 2;
+    applyArcCountVisual(2, '#22c55e');
 
     const trendBadge = $('visTrendBadge');
     if (trendBadge) {
@@ -239,7 +263,7 @@
     return '--';
   }
 
-  function updateVisualExtraIndicators(absDiff, isLocked, toneType) {
+  function updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct = 0) {
     if (absDiff > state.visualPeakAbsDiff) {
       state.visualPeakAbsDiff = absDiff;
     }
@@ -260,6 +284,15 @@
       pulseCore.setAttribute('opacity', opVal);
       pulseCore.setAttribute('stroke', activeColor);
     }
+
+    // حساب عدد الأقواس من 2 إلى 7 بناءً على قوة التغير عند قفل الهدف
+    if (isLocked) {
+      const computedArcs = Math.round(2 + (clamp(strengthPct, 0, 100) / 100) * 5);
+      state.visualArcCount = clamp(computedArcs, 2, 7);
+    } else {
+      state.visualArcCount = 2;
+    }
+    applyArcCountVisual(state.visualArcCount, activeColor);
 
     const peakMarker = $('visPeakMarker');
     if (peakMarker) {
@@ -290,7 +323,6 @@
     const badgeEl = $('btConnectedBadge');
     const nameEl = $('btConnectedName');
 
-    // إظهار شارة "متصل • اسم البلوتوث" عند نجاح الاتصال فقط، وإخفاؤها في حالة الفشل أو عدم الاتصال
     if (badgeEl && nameEl) {
       if (state.bt.enabled && state.bt.connected) {
         nameEl.textContent = state.bt.deviceName || 'جهاز بلوتوث';
@@ -459,9 +491,6 @@
     return { accepted: true, freq, trend };
   }
 
-  /**
-   * التحقق من توفر جهاز إدخال بلوتوث/خارجي ومنع السقوط الصامت على الميكروفون الداخلي في وضع البلوتوث.
-   */
   async function verifyBluetoothInputReady() {
     state.bt.receiveOnly = true;
     state.bt.preventOutputToBt = true;
@@ -546,9 +575,6 @@
     }
   }
 
-  /**
-   * توجيه التنبيه الصوتي لوجود فرق عن المرجعي إلى السماعة الخارجية قدر الإمكان دون إرسال صوت إلى البلوتوث.
-   */
   async function routeAlertToExternalSpeakerIfPossible() {
     if (!state.bt.enabled || !state.bt.externalSpeakerDiffAlert) return;
     if (typeof navigator.mediaDevices?.enumerateDevices !== 'function') return;
@@ -596,11 +622,6 @@
     } catch (_) {}
   }
 
-  /**
-   * تشغيل التنبيه الصوتي وفق قواعد البلوتوث:
-   * - لا يُرسل أي صوت إلى قناة البلوتوث.
-   * - عند وجود فرق عن المرجعي (isBalanced === false) في وضع البلوتوث، يبقَى التنبيه الصوتي على السماعة الخارجية قدر الإمكان.
-   */
   function emitAlertToneWithBtRules(enabled, diffValue, spanValue, isBalanced) {
     if (!enabled) {
       engine.silenceTone();
@@ -989,7 +1010,7 @@
         $('visDepthSub').textContent = '0.0m';
         $('visDiff').textContent = '0.00';
         $('targetDomeGroup').setAttribute('opacity', '0');
-        updateVisualExtraIndicators(0, false, 'neutral');
+        updateVisualExtraIndicators(0, false, 'neutral', 0);
       }
       engine.silenceTone();
       return;
@@ -1053,7 +1074,7 @@
         domeGroup.setAttribute('transform', `translate(110 95) scale(${scale.toFixed(2)}) translate(-110 -95)`);
       }
 
-      updateVisualExtraIndicators(absDiff, isLocked, toneType);
+      updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct);
     }
 
     if (inTolerance) {
