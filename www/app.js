@@ -70,10 +70,10 @@
     // سلوك التردد المعتمد (الضربات المتتابعة + شبه ثابت / زيادة تدريجية / نقصان تدريجي)
     pulseBehavior: {
       enabled: true,
-      minConsecutivePulses: 2,  // مرونة أعلى لتجاوب الأقواس دون تأخير طويل
-      maxGapMs: 2500,           // فجوة زمنية أوسع بين القراءات
-      steadyDeltaHz: 15,        // هامش التغير الذي يُعدّ شبه ثابت
-      maxStepHz: 500,           // خطوة تدرج أوسع لتجنب حجب القراءات الحقيقية
+      minConsecutivePulses: 2,
+      maxGapMs: 2500,
+      steadyDeltaHz: 15,
+      maxStepHz: 500,
       history: [],              // [{ freq, ts }]
       confirmedTrend: 'none',   // 'none' | 'steady' | 'rising' | 'falling'
       lastConfirmedFreq: null,
@@ -217,16 +217,16 @@
       : 2;
 
     const arcs = [
-      { id: 'domeArc1', minCount: 1, baseOp: 1, baseWidth: 3.0, rx: 32, ry: 22 },
-      { id: 'domeArc2', minCount: 2, baseOp: 0.96, baseWidth: 2.8, rx: 39, ry: 27 },
-      { id: 'domeArc3', minCount: 3, baseOp: 0.92, baseWidth: 2.6, rx: 46, ry: 32 },
-      { id: 'domeArc4', minCount: 4, baseOp: 0.88, baseWidth: 2.4, rx: 53, ry: 37 },
-      { id: 'domeArc5', minCount: 5, baseOp: 0.84, baseWidth: 2.2, rx: 60, ry: 42 },
-      { id: 'domeArc6', minCount: 6, baseOp: 0.8, baseWidth: 2.0, rx: 67, ry: 47 },
-      { id: 'domeArc7', minCount: 7, baseOp: 0.76, baseWidth: 1.9, rx: 74, ry: 52 }
+      { id: 'domeArc1', minCount: 1, baseOp: 1, baseWidth: 3.2, rx: 32, ry: 22 },
+      { id: 'domeArc2', minCount: 2, baseOp: 0.96, baseWidth: 3.0, rx: 39, ry: 27 },
+      { id: 'domeArc3', minCount: 3, baseOp: 0.92, baseWidth: 2.8, rx: 46, ry: 32 },
+      { id: 'domeArc4', minCount: 4, baseOp: 0.88, baseWidth: 2.6, rx: 53, ry: 37 },
+      { id: 'domeArc5', minCount: 5, baseOp: 0.84, baseWidth: 2.4, rx: 60, ry: 42 },
+      { id: 'domeArc6', minCount: 6, baseOp: 0.8, baseWidth: 2.2, rx: 67, ry: 47 },
+      { id: 'domeArc7', minCount: 7, baseOp: 0.76, baseWidth: 2.0, rx: 74, ry: 52 }
     ];
 
-    const expandFactor = 1 + ratio * 0.28;
+    const expandFactor = 1 + ratio * 0.35;
 
     arcs.forEach((arc, idx) => {
       const el = $(arc.id);
@@ -242,7 +242,7 @@
         const startX = (110 - parseFloat(curRx)).toFixed(1);
         const endX = (110 + parseFloat(curRx)).toFixed(1);
         el.setAttribute('d', `M ${startX} 96 A ${curRx} ${curRy} 0 0 1 ${endX} 96`);
-        el.setAttribute('stroke-width', (arc.baseWidth + ratio * (1.2 + idx * 0.15)).toFixed(2));
+        el.setAttribute('stroke-width', (arc.baseWidth + ratio * (1.5 + idx * 0.2)).toFixed(2));
         el.removeAttribute('transform');
       } else {
         el.setAttribute('d', `M ${110 - arc.rx} 96 A ${arc.rx} ${arc.ry} 0 0 1 ${110 + arc.rx} 96`);
@@ -1100,7 +1100,7 @@
       } else {
         visClassEl.textContent = classification;
         visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
-        const opacity = clamp(0.75 + (strengthPct / 100) * 0.25, 0.75, 1);
+        const opacity = clamp(0.8 + (strengthPct / 100) * 0.2, 0.8, 1);
         if (domeGroup) {
           domeGroup.setAttribute('opacity', opacity.toFixed(2));
           domeGroup.style.opacity = opacity.toFixed(2);
