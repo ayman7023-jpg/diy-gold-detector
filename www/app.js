@@ -21,7 +21,7 @@
     soundEnabled: false,
     vibrationEnabled: false,
 
-    // مؤشرات الكاشف المرئي الإضافية (المسار والذروة التقديرية والنبض وعدد الأقواس)
+    // مؤشرات الكاشف المرئي الإضافية (المسار والذروة التقديرية والنبض وعدد الأقواس المتحركة)
     visualPeakAbsDiff: 0,
     visualPulsePhase: false,
     visualArcCount: 2,
@@ -209,17 +209,19 @@
     state.pulseBehavior.lastPulseTs = null;
   }
 
-  function applyArcCountVisual(arcCount, color) {
-    // الأقواس 1 و 2 هما domeShell و domeRing، والأقواس الإضافية من 3 إلى 7 تضاف تدريجياً
-    const extraArcs = [
-      { id: 'domeArc3', minCount: 3, op: '0.78' },
-      { id: 'domeArc4', minCount: 4, op: '0.72' },
-      { id: 'domeArc5', minCount: 5, op: '0.66' },
-      { id: 'domeArc6', minCount: 6, op: '0.60' },
-      { id: 'domeArc7', minCount: 7, op: '0.55' }
+  function applyArcsVisual(arcCount, color) {
+    // الأقواس المتحركة من 1 إلى 7: يبدأ من 2 قوس ويصل إلى 7 أقواس مع زيادة التغير
+    const arcs = [
+      { id: 'domeArc1', minCount: 1, op: '0.95' },
+      { id: 'domeArc2', minCount: 2, op: '0.90' },
+      { id: 'domeArc3', minCount: 3, op: '0.85' },
+      { id: 'domeArc4', minCount: 4, op: '0.80' },
+      { id: 'domeArc5', minCount: 5, op: '0.75' },
+      { id: 'domeArc6', minCount: 6, op: '0.70' },
+      { id: 'domeArc7', minCount: 7, op: '0.65' }
     ];
 
-    extraArcs.forEach((arc) => {
+    arcs.forEach((arc) => {
       const el = $(arc.id);
       if (!el) return;
       const active = arcCount >= arc.minCount;
@@ -228,6 +230,11 @@
       }
       el.setAttribute('opacity', active ? arc.op : '0');
     });
+
+    const ring = $('domeRing');
+    if (ring && color) {
+      ring.setAttribute('stroke', color);
+    }
   }
 
   function resetVisualIndicators(resetPeak = true) {
@@ -236,7 +243,7 @@
     }
     state.visualPulsePhase = false;
     state.visualArcCount = 2;
-    applyArcCountVisual(2, '#22c55e');
+    applyArcsVisual(2, '#22c55e');
 
     const trendBadge = $('visTrendBadge');
     if (trendBadge) {
@@ -285,14 +292,14 @@
       pulseCore.setAttribute('stroke', activeColor);
     }
 
-    // حساب عدد الأقواس من 2 إلى 7 بناءً على قوة التغير عند قفل الهدف
+    // عند تجاوز السماحية (isLocked) يتدرج عدد الأقواس من 2 إلى 7 حسب نسبة القوة
     if (isLocked) {
       const computedArcs = Math.round(2 + (clamp(strengthPct, 0, 100) / 100) * 5);
       state.visualArcCount = clamp(computedArcs, 2, 7);
     } else {
       state.visualArcCount = 2;
     }
-    applyArcCountVisual(state.visualArcCount, activeColor);
+    applyArcsVisual(state.visualArcCount, activeColor);
 
     const peakMarker = $('visPeakMarker');
     if (peakMarker) {
@@ -929,7 +936,6 @@
       return;
     }
 
-    // النظام الأول والثاني (مرجع ثابت f_ref + حساب Δf + تثبيت قصير عند فقدان الإشارة)
     let activeFreq = null;
     if (analysis.hasSignal && typeof analysis.frequency === 'number') {
       const guardedFreq = applyStepGuard(analysis.frequency);
@@ -1063,15 +1069,13 @@
         $('targetDomeGroup').setAttribute('opacity', '0');
       } else {
         visClassEl.textContent = classification;
-        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative');
+        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
         const color = toneType === 'positive' ? '#22c55e' : '#eab308';
         const scale = 0.55 + (strengthPct / 100) * 0.85;
-        const opacity = clamp(0.28 + (strengthPct / 100) * 0.72, 0.28, 1);
+        const opacity = clamp(0.32 + (strengthPct / 100) * 0.68, 0.32, 1);
         const domeGroup = $('targetDomeGroup');
-        $('domeShell').setAttribute('stroke', color);
-        $('domeRing').setAttribute('stroke', color);
         domeGroup.setAttribute('opacity', opacity.toFixed(2));
-        domeGroup.setAttribute('transform', `translate(110 95) scale(${scale.toFixed(2)}) translate(-110 -95)`);
+        domeGroup.setAttribute('transform', `translate(110 96) scale(${scale.toFixed(2)}) translate(-110 -96)`);
       }
 
       updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct);
