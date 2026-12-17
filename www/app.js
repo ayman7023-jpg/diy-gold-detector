@@ -70,10 +70,10 @@
     // سلوك التردد المعتمد (الضربات المتتابعة + شبه ثابت / زيادة تدريجية / نقصان تدريجي)
     pulseBehavior: {
       enabled: true,
-      minConsecutivePulses: 3,  // الحد الأدنى للضربات المتتابعة لاعتماد التردد
-      maxGapMs: 900,            // أقصى فجوة زمنية مسموحة بين ضربتين متتابعتين
-      steadyDeltaHz: 6,         // هامش التغير الذي يُعدّ شبه ثابت
-      maxStepHz: 60,            // أقصى خطوة تدرج مسموحة بين قراءتين متتاليتين
+      minConsecutivePulses: 2,  // مرونة أعلى لتجاوب الأقواس دون تأخير طويل
+      maxGapMs: 2500,           // فجوة زمنية أوسع بين القراءات
+      steadyDeltaHz: 15,        // هامش التغير الذي يُعدّ شبه ثابت
+      maxStepHz: 500,           // خطوة تدرج أوسع لتجنب حجب القراءات الحقيقية
       history: [],              // [{ freq, ts }]
       confirmedTrend: 'none',   // 'none' | 'steady' | 'rising' | 'falling'
       lastConfirmedFreq: null,
@@ -217,14 +217,16 @@
       : 2;
 
     const arcs = [
-      { id: 'domeArc1', minCount: 1, baseOp: 0.98 },
-      { id: 'domeArc2', minCount: 2, baseOp: 0.94 },
-      { id: 'domeArc3', minCount: 3, baseOp: 0.9 },
-      { id: 'domeArc4', minCount: 4, baseOp: 0.85 },
-      { id: 'domeArc5', minCount: 5, baseOp: 0.8 },
-      { id: 'domeArc6', minCount: 6, baseOp: 0.75 },
-      { id: 'domeArc7', minCount: 7, baseOp: 0.7 }
+      { id: 'domeArc1', minCount: 1, baseOp: 1, baseWidth: 3.0, rx: 32, ry: 22 },
+      { id: 'domeArc2', minCount: 2, baseOp: 0.96, baseWidth: 2.8, rx: 39, ry: 27 },
+      { id: 'domeArc3', minCount: 3, baseOp: 0.92, baseWidth: 2.6, rx: 46, ry: 32 },
+      { id: 'domeArc4', minCount: 4, baseOp: 0.88, baseWidth: 2.4, rx: 53, ry: 37 },
+      { id: 'domeArc5', minCount: 5, baseOp: 0.84, baseWidth: 2.2, rx: 60, ry: 42 },
+      { id: 'domeArc6', minCount: 6, baseOp: 0.8, baseWidth: 2.0, rx: 67, ry: 47 },
+      { id: 'domeArc7', minCount: 7, baseOp: 0.76, baseWidth: 1.9, rx: 74, ry: 52 }
     ];
+
+    const expandFactor = 1 + ratio * 0.28;
 
     arcs.forEach((arc, idx) => {
       const el = $(arc.id);
@@ -232,10 +234,19 @@
       const isVisible = showGroup && count >= arc.minCount;
       el.setAttribute('stroke', activeColor);
       el.setAttribute('opacity', isVisible ? String(arc.baseOp) : '0');
+      el.style.opacity = isVisible ? String(arc.baseOp) : '0';
+
       if (isVisible) {
-        const arcScale = (1 + ratio * (0.1 + idx * 0.03)).toFixed(3);
-        el.setAttribute('transform', `translate(110 96) scale(${arcScale}) translate(-110 -96)`);
+        const curRx = (arc.rx * expandFactor).toFixed(1);
+        const curRy = (arc.ry * expandFactor).toFixed(1);
+        const startX = (110 - parseFloat(curRx)).toFixed(1);
+        const endX = (110 + parseFloat(curRx)).toFixed(1);
+        el.setAttribute('d', `M ${startX} 96 A ${curRx} ${curRy} 0 0 1 ${endX} 96`);
+        el.setAttribute('stroke-width', (arc.baseWidth + ratio * (1.2 + idx * 0.15)).toFixed(2));
+        el.removeAttribute('transform');
       } else {
+        el.setAttribute('d', `M ${110 - arc.rx} 96 A ${arc.rx} ${arc.ry} 0 0 1 ${110 + arc.rx} 96`);
+        el.setAttribute('stroke-width', String(arc.baseWidth));
         el.removeAttribute('transform');
       }
     });
@@ -243,7 +254,10 @@
     const ring = $('domeRing');
     if (ring) {
       ring.setAttribute('stroke', activeColor);
-      ring.setAttribute('opacity', showGroup ? '0.9' : '0');
+      ring.setAttribute('opacity', showGroup ? '0.95' : '0');
+      ring.style.opacity = showGroup ? '0.95' : '0';
+      ring.setAttribute('rx', (34 * expandFactor).toFixed(1));
+      ring.setAttribute('ry', (8 * expandFactor).toFixed(1));
     }
   }
 
@@ -258,7 +272,9 @@
     const domeGroup = $('targetDomeGroup');
     if (domeGroup) {
       domeGroup.setAttribute('opacity', '0');
-      domeGroup.setAttribute('transform', 'translate(110 96) scale(1) translate(-110 -96)');
+      domeGroup.style.opacity = '0';
+      domeGroup.setAttribute('transform', '');
+      domeGroup.style.transform = '';
     }
 
     const trendBadge = $('visTrendBadge');
@@ -301,15 +317,16 @@
     const activeColor = toneType === 'positive' ? '#22c55e' : toneType === 'negative' ? '#eab308' : '#38bdf8';
     const pulseCore = $('visPulseCore');
     if (pulseCore) {
-      const rVal = state.visualPulsePhase ? (isLocked ? '13' : '9.5') : (isLocked ? '8.5' : '7');
-      const opVal = isLocked ? (state.visualPulsePhase ? '0.95' : '0.5') : (state.visualPulsePhase ? '0.45' : '0.2');
+      const rVal = state.visualPulsePhase ? (isLocked ? '14' : '9.5') : (isLocked ? '9' : '7');
+      const opVal = isLocked ? (state.visualPulsePhase ? '1' : '0.6') : (state.visualPulsePhase ? '0.45' : '0.2');
       pulseCore.setAttribute('r', rVal);
       pulseCore.setAttribute('opacity', opVal);
       pulseCore.setAttribute('stroke', activeColor);
     }
 
     if (isLocked) {
-      const computedArcs = Math.round(2 + (clamp(strengthPct, 0, 100) / 100) * 5);
+      const effectivePct = Math.max(strengthPct, 15);
+      const computedArcs = Math.round(2 + (clamp(effectivePct, 0, 100) / 100) * 5);
       state.visualArcCount = clamp(computedArcs, 2, 7);
     } else {
       state.visualArcCount = 2;
@@ -779,6 +796,7 @@
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
         $('targetDomeGroup').setAttribute('opacity', '0');
+        $('targetDomeGroup').style.opacity = '0';
         resetVisualIndicators(true);
       } else if (isTracking) {
         $('trackClass').textContent = 'متوقف';
@@ -989,6 +1007,7 @@
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
         $('targetDomeGroup').setAttribute('opacity', '0');
+        $('targetDomeGroup').style.opacity = '0';
         resetVisualIndicators(false);
       }
       return;
@@ -1021,6 +1040,7 @@
         $('visDepthSub').textContent = '0.0m';
         $('visDiff').textContent = '0.00';
         $('targetDomeGroup').setAttribute('opacity', '0');
+        $('targetDomeGroup').style.opacity = '0';
         updateVisualExtraIndicators(0, false, 'neutral', 0);
       }
       engine.silenceTone();
@@ -1072,16 +1092,18 @@
       if (!isLocked) {
         visClassEl.textContent = inTolerance ? 'متوازن' : 'لا يوجد هدف';
         visClassEl.className = 'class-tag';
-        if (domeGroup) domeGroup.setAttribute('opacity', '0');
+        if (domeGroup) {
+          domeGroup.setAttribute('opacity', '0');
+          domeGroup.style.opacity = '0';
+        }
         updateVisualExtraIndicators(absDiff, false, 'neutral', 0);
       } else {
         visClassEl.textContent = classification;
         visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
-        const scale = 0.75 + (strengthPct / 100) * 0.43;
-        const opacity = clamp(0.55 + (strengthPct / 100) * 0.45, 0.55, 1);
+        const opacity = clamp(0.75 + (strengthPct / 100) * 0.25, 0.75, 1);
         if (domeGroup) {
           domeGroup.setAttribute('opacity', opacity.toFixed(2));
-          domeGroup.setAttribute('transform', `translate(110 96) scale(${scale.toFixed(2)}) translate(-110 -96)`);
+          domeGroup.style.opacity = opacity.toFixed(2);
         }
         updateVisualExtraIndicators(absDiff, true, toneType, strengthPct);
       }
