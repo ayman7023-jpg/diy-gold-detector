@@ -217,13 +217,13 @@
       : 2;
 
     const arcs = [
-      { id: 'domeArc1', minCount: 1, baseOp: 0.95 },
-      { id: 'domeArc2', minCount: 2, baseOp: 0.9 },
-      { id: 'domeArc3', minCount: 3, baseOp: 0.85 },
-      { id: 'domeArc4', minCount: 4, baseOp: 0.8 },
-      { id: 'domeArc5', minCount: 5, baseOp: 0.75 },
-      { id: 'domeArc6', minCount: 6, baseOp: 0.7 },
-      { id: 'domeArc7', minCount: 7, baseOp: 0.65 }
+      { id: 'domeArc1', minCount: 1, baseOp: 0.98 },
+      { id: 'domeArc2', minCount: 2, baseOp: 0.94 },
+      { id: 'domeArc3', minCount: 3, baseOp: 0.9 },
+      { id: 'domeArc4', minCount: 4, baseOp: 0.85 },
+      { id: 'domeArc5', minCount: 5, baseOp: 0.8 },
+      { id: 'domeArc6', minCount: 6, baseOp: 0.75 },
+      { id: 'domeArc7', minCount: 7, baseOp: 0.7 }
     ];
 
     arcs.forEach((arc, idx) => {
@@ -233,8 +233,8 @@
       el.setAttribute('stroke', activeColor);
       el.setAttribute('opacity', isVisible ? String(arc.baseOp) : '0');
       if (isVisible) {
-        const arcScale = (1 + ratio * (0.06 + idx * 0.02)).toFixed(3);
-        el.setAttribute('transform', `scale(${arcScale})`);
+        const arcScale = (1 + ratio * (0.1 + idx * 0.03)).toFixed(3);
+        el.setAttribute('transform', `translate(110 96) scale(${arcScale}) translate(-110 -96)`);
       } else {
         el.removeAttribute('transform');
       }
@@ -243,7 +243,7 @@
     const ring = $('domeRing');
     if (ring) {
       ring.setAttribute('stroke', activeColor);
-      ring.setAttribute('opacity', showGroup ? '0.85' : '0');
+      ring.setAttribute('opacity', showGroup ? '0.9' : '0');
     }
   }
 
@@ -258,7 +258,7 @@
     const domeGroup = $('targetDomeGroup');
     if (domeGroup) {
       domeGroup.setAttribute('opacity', '0');
-      domeGroup.setAttribute('transform', 'scale(1)');
+      domeGroup.setAttribute('transform', 'translate(110 96) scale(1) translate(-110 -96)');
     }
 
     const trendBadge = $('visTrendBadge');
@@ -301,8 +301,8 @@
     const activeColor = toneType === 'positive' ? '#22c55e' : toneType === 'negative' ? '#eab308' : '#38bdf8';
     const pulseCore = $('visPulseCore');
     if (pulseCore) {
-      const rVal = state.visualPulsePhase ? (isLocked ? '12' : '9.5') : (isLocked ? '8' : '7');
-      const opVal = isLocked ? (state.visualPulsePhase ? '0.9' : '0.45') : (state.visualPulsePhase ? '0.45' : '0.2');
+      const rVal = state.visualPulsePhase ? (isLocked ? '13' : '9.5') : (isLocked ? '8.5' : '7');
+      const opVal = isLocked ? (state.visualPulsePhase ? '0.95' : '0.5') : (state.visualPulsePhase ? '0.45' : '0.2');
       pulseCore.setAttribute('r', rVal);
       pulseCore.setAttribute('opacity', opVal);
       pulseCore.setAttribute('stroke', activeColor);
@@ -1081,7 +1081,7 @@
         const opacity = clamp(0.55 + (strengthPct / 100) * 0.45, 0.55, 1);
         if (domeGroup) {
           domeGroup.setAttribute('opacity', opacity.toFixed(2));
-          domeGroup.setAttribute('transform', `scale(${scale.toFixed(2)})`);
+          domeGroup.setAttribute('transform', `translate(110 96) scale(${scale.toFixed(2)}) translate(-110 -96)`);
         }
         updateVisualExtraIndicators(absDiff, true, toneType, strengthPct);
       }
