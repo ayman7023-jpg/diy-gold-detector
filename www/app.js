@@ -204,82 +204,6 @@
     state.pulseBehavior.lastPulseTs = null;
   }
 
-  // النظام القديم للكاشف المرئي: تكبير الحجم ضمن قوسين أساسيين فقط (domeArc1 و domeArc2)
-  function updateClassicTwoArcDome(active, color, strengthPct) {
-    const domeGroup = $('targetDomeGroup');
-    const arc1 = $('domeArc1');
-    const arc2 = $('domeArc2');
-    const extraArcs = ['domeArc3', 'domeArc4', 'domeArc5', 'domeArc6', 'domeArc7'];
-    const activeColor = color || '#22c55e';
-
-    extraArcs.forEach((id) => {
-      const el = $(id);
-      if (el) {
-        el.setAttribute('opacity', '0');
-        el.style.opacity = '0';
-      }
-    });
-
-    const ring = $('domeRing');
-    if (ring) {
-      ring.setAttribute('opacity', '0');
-      ring.style.opacity = '0';
-    }
-
-    const pulseCore = $('visPulseCore');
-    if (pulseCore) {
-      pulseCore.setAttribute('opacity', '0');
-    }
-
-    const peakMarker = $('visPeakMarker');
-    if (peakMarker) {
-      peakMarker.setAttribute('opacity', '0');
-    }
-
-    const trendBadge = $('visTrendBadge');
-    if (trendBadge) {
-      const trendMap = {
-        rising: 'تزايد تدريجي',
-        falling: 'تناقص تدريجي',
-        steady: 'شبه ثابت',
-        none: '--'
-      };
-      trendBadge.textContent = `المسار: ${trendMap[state.pulseBehavior.confirmedTrend] || '--'}`;
-    }
-
-    if (!domeGroup) return;
-
-    if (!active) {
-      domeGroup.setAttribute('opacity', '0');
-      domeGroup.style.opacity = '0';
-      domeGroup.setAttribute('transform', '');
-      domeGroup.style.transform = 'scale(1)';
-      if (arc1) arc1.setAttribute('opacity', '0');
-      if (arc2) arc2.setAttribute('opacity', '0');
-      return;
-    }
-
-    const ratio = clamp(strengthPct / 100, 0, 1);
-    const scale = (0.85 + ratio * 0.65).toFixed(2);
-    const opacity = clamp(0.55 + ratio * 0.45, 0.55, 1).toFixed(2);
-
-    domeGroup.setAttribute('opacity', opacity);
-    domeGroup.style.opacity = opacity;
-    domeGroup.setAttribute('transform', `translate(110 96) scale(${scale}) translate(-110 -96)`);
-    domeGroup.style.transform = `scale(${scale})`;
-
-    if (arc1) {
-      arc1.setAttribute('stroke', activeColor);
-      arc1.setAttribute('opacity', '1');
-      arc1.style.opacity = '1';
-    }
-    if (arc2) {
-      arc2.setAttribute('stroke', activeColor);
-      arc2.setAttribute('opacity', '1');
-      arc2.style.opacity = '1';
-    }
-  }
-
   function isBluetoothGuardActive() {
     return Boolean(
       state.bt &&
@@ -728,7 +652,7 @@
         $('visClass').className = 'class-tag';
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
-        updateClassicTwoArcDome(false, '#22c55e', 0);
+        $('targetDomeGroup').setAttribute('opacity', '0');
       } else if (isTracking) {
         $('trackClass').textContent = 'متوقف';
         $('trackClass').className = 'class-tag';
@@ -748,7 +672,6 @@
     state.activeJumpUntil = 0;
     resetStepGuardState();
     resetPulseBehaviorState();
-    updateClassicTwoArcDome(false, '#22c55e', 0);
     updateModeUI();
   }
 
@@ -784,7 +707,6 @@
     state.activeJumpUntil = 0;
     resetStepGuardState();
     resetPulseBehaviorState();
-    updateClassicTwoArcDome(false, '#22c55e', 0);
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
@@ -828,7 +750,6 @@
     state.isRunning = false;
     resetStepGuardState();
     resetPulseBehaviorState();
-    updateClassicTwoArcDome(false, '#22c55e', 0);
     state.bt.connected = false;
     state.bt.status = 'disconnected';
     updateBluetoothStatusUI();
@@ -937,7 +858,7 @@
         $('visClass').className = 'class-tag';
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
-        updateClassicTwoArcDome(false, '#22c55e', 0);
+        $('targetDomeGroup').setAttribute('opacity', '0');
       }
       return;
     }
@@ -968,7 +889,7 @@
         $('visDepth').textContent = '0.0m';
         $('visDepthSub').textContent = '0.0m';
         $('visDiff').textContent = '0.00';
-        updateClassicTwoArcDome(false, '#22c55e', 0);
+        $('targetDomeGroup').setAttribute('opacity', '0');
       }
       engine.silenceTone();
       return;
@@ -1018,12 +939,12 @@
       if (!isLocked) {
         visClassEl.textContent = inTolerance ? 'متوازن' : 'لا يوجد هدف';
         visClassEl.className = 'class-tag';
-        updateClassicTwoArcDome(false, '#22c55e', 0);
+        $('targetDomeGroup').setAttribute('opacity', '0');
       } else {
         visClassEl.textContent = classification;
         visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
-        const arcColor = toneType === 'positive' ? '#22c55e' : '#eab308';
-        updateClassicTwoArcDome(true, arcColor, strengthPct);
+        const opacity = clamp(0.75 + (strengthPct / 100) * 0.25, 0.75, 1);
+        $('targetDomeGroup').setAttribute('opacity', opacity.toFixed(2));
       }
     }
 
@@ -1170,7 +1091,6 @@
     if (state.lastValidFreq === null) return;
     state.referenceFreq = state.lastValidFreq;
     state.smoothedDiff = 0;
-    updateClassicTwoArcDome(false, '#22c55e', 0);
     $('classicRef').textContent = state.referenceFreq.toFixed(2);
     $('visRef').textContent = state.referenceFreq.toFixed(2);
     $('classicDiff').textContent = '0.00';
@@ -1360,133 +1280,3 @@
 
         if (
           !Number.isFinite(pbMinCount) || pbMinCount < 2 || pbMinCount > 20 ||
-          !Number.isFinite(maxJump) || maxJump <= 0 ||
-          !Number.isFinite(maxRate) || maxRate <= 0 ||
-          !Number.isFinite(stabWin) || stabWin < 50 ||
-          !Number.isFinite(stabDelta) || stabDelta <= 0
-        ) {
-          if ($('btWarning')) {
-            $('btWarning').textContent = 'يرجى إدخال قيم صحيحة وموجبة لإعدادات حارس التدرج وسلوك الضربات المتتابعة.';
-            $('btWarning').classList.remove('hidden');
-          }
-          return;
-        }
-
-        if ($('btWarning')) $('btWarning').classList.add('hidden');
-
-        const btChanged = state.bt.enabled !== btEnabled;
-        state.bt.enabled = btEnabled;
-        state.bt.receiveOnly = true;
-        state.bt.preventOutputToBt = true;
-        state.bt.preventInternalMicFallback = true;
-        state.bt.externalSpeakerDiffAlert = extAlert;
-
-        state.stepGuard.enabled = sgEnabled;
-        state.stepGuard.maxJumpHz = clamp(maxJump, 1, 10000);
-        state.stepGuard.maxRateHzPerSec = clamp(maxRate, 1, 5000);
-        state.stepGuard.stabilityWindowMs = clamp(stabWin, 50, 5000);
-        state.stepGuard.stabilityMaxDeltaHz = clamp(stabDelta, 0.1, 500);
-
-        state.pulseBehavior.enabled = pbEnabled;
-        state.pulseBehavior.minConsecutivePulses = clamp(pbMinCount, 2, 20);
-
-        resetStepGuardState();
-        resetPulseBehaviorState();
-
-        saveSettings();
-        syncControlsFromState(false);
-        if ($('btModal')) $('btModal').classList.add('hidden');
-
-        if (btChanged && state.isRunning) {
-          await stopSession();
-        }
-      });
-    }
-
-    document.querySelectorAll('.open-band-modal').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        $('bandWarning').classList.add('hidden');
-        $('bandModal').classList.remove('hidden');
-      });
-    });
-
-    $('closeBandModal').addEventListener('click', () => {
-      $('bandModal').classList.add('hidden');
-    });
-
-    $('saveBandBtn').addEventListener('click', () => {
-      const enabled = $('bandEnabledInput').checked;
-      const minHz = parseFloat($('bandMinInput').value);
-      const maxHz = parseFloat($('bandMaxInput').value);
-
-      if (!Number.isFinite(minHz) || minHz <= 0 || !Number.isFinite(maxHz) || maxHz <= minHz) {
-        $('bandWarning').textContent = 'يجب أن يكون الحد الأدنى موجباً والحد الأعلى أكبر منه.';
-        $('bandWarning').classList.remove('hidden');
-        return;
-      }
-
-      if (engine.nyquist > 0 && maxHz > engine.nyquist) {
-        $('bandWarning').textContent = `تنبيه: الحد الأعلى يتجاوز نصف معدل العينات الحالي (${Math.round(engine.nyquist)} Hz).`;
-        $('bandWarning').classList.remove('hidden');
-      } else {
-        $('bandWarning').classList.add('hidden');
-      }
-
-      state.band = { enabled, minHz, maxHz };
-      state.companionFreq = null;
-      state.smoothedDiff = 0;
-      resetPulseBehaviorState();
-      saveSettings();
-      syncControlsFromState(true);
-      $('bandModal').classList.add('hidden');
-    });
-
-    document.querySelectorAll('.open-yt-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        recordStatEvent('youtube_click', { mode: state.mode });
-        if (!navigator.onLine) {
-          $('infoModalTitle').textContent = 'قناة DIY GOLD DETECTOR';
-          $('infoModalBody').textContent = 'لا يوجد اتصال بالإنترنت حالياً؛ يسعدني زيارتك للقناة عندما يعود الاتصال.';
-          $('infoModal').classList.remove('hidden');
-          return;
-        }
-        window.open(YT_URL, '_blank', 'noopener,noreferrer');
-      });
-    });
-
-    $('helpBtn').addEventListener('click', () => {
-      $('infoModalTitle').textContent = 'إرشادات سريعة';
-      $('infoModalBody').textContent = 'التطبيق يقيس التردد الصوتي القادم من الدارة أو الميكروفون ويحلل تغيره. في النظام الأول والثاني اعتمد التردد المرجعي أولاً، وفي التتبع الترددي يتابع التطبيق القفزات تلقائياً دون مرجع ثابت.';
-      $('infoModal').classList.remove('hidden');
-    });
-
-    $('closeInfoModal').addEventListener('click', () => {
-      $('infoModal').classList.add('hidden');
-    });
-
-    $('dismissAnnouncementBtn').addEventListener('click', () => {
-      const banner = $('floatingAnnouncement');
-      const msgId = banner.dataset.msgId;
-      if (msgId) {
-        try { localStorage.setItem(DISMISSED_MSG_KEY, msgId); } catch (_) {}
-      }
-      banner.classList.add('hidden');
-    });
-
-    window.addEventListener('online', () => {
-      flushPendingStats();
-      loadFloatingAnnouncement();
-    });
-
-    window.addEventListener('appinstalled', () => {
-      recordStatEvent('app_installed', {});
-    });
-  }
-
-  loadSettings();
-  syncControlsFromState(true);
-  bindEvents();
-  updateModeUI();
-  recordStatEvent('app_open', {});
-  loadFloatingAnnouncement();
-})();
