@@ -13,7 +13,6 @@ class AudioFrequencyEngine {
     this.sampleRate = 0;
     this.nyquist = 0;
 
-    // نافذة أصغر (4096) لتخفيف الحمل على معالج الهاتف وتسريع الاستجابة
     this.windowSize = 4096;
     this.hopSize = 4096;
     this.ringBuffer = new Float32Array(this.windowSize);
@@ -39,8 +38,7 @@ class AudioFrequencyEngine {
       externalSpeakerDiffAlert: true
     };
 
-    // حساسية عالية لالتقاط الإشارات المنخفضة بسرعة
-    this.minSignalRms = 0.0006;
+    this.minSignalRms = 0.0005;
     this.trackedFreq = null;
     this.onAnalysis = null;
     this.onError = null;
@@ -227,7 +225,6 @@ class AudioFrequencyEngine {
         video: false
       });
 
-      // تأكيد إضافي في وضع البلوتوث: التحقق من أن المسار المفتوح ليس ميكروفوناً داخلياً صامتاً
       if (this.btConfig.enabled && this.btConfig.preventInternalMicFallback) {
         const track = this.mediaStream.getAudioTracks()[0];
         const trackLabel = ((track && track.label) || '').toLowerCase();
@@ -289,7 +286,6 @@ class AudioFrequencyEngine {
       this.beepGain.gain.value = 0;
       this.beepOsc.connect(this.beepGain);
 
-      // في وضع البلوتوث: عدم إرسال صوت إلى البلوتوث، وتوجيه التنبيه للسماعة الخارجية قدر الإمكان
       if (this.btConfig.enabled && this.btConfig.preventOutputToBt) {
         if (
           this.btConfig.externalSpeakerDiffAlert &&
@@ -495,16 +491,11 @@ class AudioFrequencyEngine {
       }
     }
 
-    if (this.trackedFreq === null) {
-      this.trackedFreq = refinedFreq;
-    } else {
-      const alpha = this.bandConfig.enabled ? 0.75 : 0.65;
-      this.trackedFreq = this.trackedFreq + alpha * (refinedFreq - this.trackedFreq);
-    }
+    this.trackedFreq = refinedFreq;
 
     return {
       hasSignal: true,
-      frequency: this.trackedFreq,
+      frequency: refinedFreq,
       rawSpectralFreq: refinedFreq,
       rms,
       sampleRate: this.sampleRate,
