@@ -21,6 +21,11 @@
     soundEnabled: false,
     vibrationEnabled: false,
 
+    // مؤشرات الكاشف المرئي الإضافية (المسار والذروة التقديرية والنبض وعدد الأقواس)
+    visualPeakAbsDiff: 0,
+    visualPulsePhase: false,
+    visualArcCount: 2,
+
     // إعدادات النظام الثالث (التتبع الترددي)
     trackToleranceHz: 0.5,
     trackSpanHz: 50,
@@ -204,6 +209,105 @@
     state.pulseBehavior.lastPulseTs = null;
   }
 
+  function applyArcCountVisual(arcCount, color) {
+    // الأقواس 1 و 2 هما domeShell و domeRing، والأقواس الإضافية من 3 إلى 7 تضاف تدريجياً
+    const extraArcs = [
+      { id: 'domeArc3', minCount: 3, op: '0.78' },
+      { id: 'domeArc4', minCount: 4, op: '0.72' },
+      { id: 'domeArc5', minCount: 5, op: '0.66' },
+      { id: 'domeArc6', minCount: 6, op: '0.60' },
+      { id: 'domeArc7', minCount: 7, op: '0.55' }
+    ];
+
+    extraArcs.forEach((arc) => {
+      const el = $(arc.id);
+      if (!el) return;
+      const active = arcCount >= arc.minCount;
+      if (color) {
+        el.setAttribute('stroke', color);
+      }
+      el.setAttribute('opacity', active ? arc.op : '0');
+    });
+  }
+
+  function resetVisualIndicators(resetPeak = true) {
+    if (resetPeak) {
+      state.visualPeakAbsDiff = 0;
+    }
+    state.visualPulsePhase = false;
+    state.visualArcCount = 2;
+    applyArcCountVisual(2, '#22c55e');
+
+    const trendBadge = $('visTrendBadge');
+    if (trendBadge) {
+      trendBadge.textContent = `المسار: -- • الذروة: ${state.visualPeakAbsDiff.toFixed(2)}`;
+    }
+
+    const pulseCore = $('visPulseCore');
+    if (pulseCore) {
+      pulseCore.setAttribute('r', '7');
+      pulseCore.setAttribute('opacity', '0.22');
+      pulseCore.setAttribute('stroke', '#38bdf8');
+    }
+
+    const peakMarker = $('visPeakMarker');
+    if (peakMarker) {
+      peakMarker.setAttribute('opacity', '0');
+    }
+  }
+
+  function getTrendLabelAr(trend) {
+    if (trend === 'rising') return 'تزايد تدريجي';
+    if (trend === 'falling') return 'تناقص تدريجي';
+    if (trend === 'steady') return 'شبه ثابت';
+    return '--';
+  }
+
+  function updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct = 0) {
+    if (absDiff > state.visualPeakAbsDiff) {
+      state.visualPeakAbsDiff = absDiff;
+    }
+
+    state.visualPulsePhase = !state.visualPulsePhase;
+    const trendLabel = getTrendLabelAr(state.pulseBehavior.confirmedTrend);
+    const trendBadge = $('visTrendBadge');
+    if (trendBadge) {
+      trendBadge.textContent = `المسار: ${trendLabel} • الذروة: ${state.visualPeakAbsDiff.toFixed(2)}`;
+    }
+
+    const activeColor = toneType === 'positive' ? '#22c55e' : toneType === 'negative' ? '#eab308' : '#38bdf8';
+    const pulseCore = $('visPulseCore');
+    if (pulseCore) {
+      const rVal = state.visualPulsePhase ? (isLocked ? '12' : '9.5') : (isLocked ? '8' : '7');
+      const opVal = isLocked ? (state.visualPulsePhase ? '0.9' : '0.45') : (state.visualPulsePhase ? '0.45' : '0.2');
+      pulseCore.setAttribute('r', rVal);
+      pulseCore.setAttribute('opacity', opVal);
+      pulseCore.setAttribute('stroke', activeColor);
+    }
+
+    // حساب عدد الأقواس من 2 إلى 7 بناءً على قوة التغير عند قفل الهدف
+    if (isLocked) {
+      const computedArcs = Math.round(2 + (clamp(strengthPct, 0, 100) / 100) * 5);
+      state.visualArcCount = clamp(computedArcs, 2, 7);
+    } else {
+      state.visualArcCount = 2;
+    }
+    applyArcCountVisual(state.visualArcCount, activeColor);
+
+    const peakMarker = $('visPeakMarker');
+    if (peakMarker) {
+      if (state.visualPeakAbsDiff > 0) {
+        const ratio = clamp(state.visualPeakAbsDiff / Math.max(1, state.spanHz), 0, 1);
+        const cy = (88 - ratio * 28).toFixed(1);
+        peakMarker.setAttribute('cy', cy);
+        peakMarker.setAttribute('fill', activeColor);
+        peakMarker.setAttribute('opacity', '0.9');
+      } else {
+        peakMarker.setAttribute('opacity', '0');
+      }
+    }
+  }
+
   function isBluetoothGuardActive() {
     return Boolean(
       state.bt &&
@@ -254,6 +358,10 @@
     }
   }
 
+  /**
+   * حارس التدرج والاستقرار:
+   * يعمل فقط عند تفعيل وربط البلوتوث؛ وعند عدم ربط البلوتوث يُعاد التردد كما هو دون تقييد.
+   */
   function applyStepGuard(freq, nowMs = performance.now()) {
     if (typeof freq !== 'number' || !Number.isFinite(freq)) {
       return freq;
@@ -313,6 +421,12 @@
     return sg.lastAcceptedFreq;
   }
 
+  /**
+   * مرشح سلوك التردد المعتمد:
+   * لا يعتمد التردد إلا إذا تحقق:
+   * 1) وجود ضربات/قراءات متتابعة ضمن maxGapMs
+   * 2) اتجاه متماسك: شبه ثابت (steady) أو زيادة تدريجية (rising) أو نقصان تدريجي (falling)
+   */
   function applyPulseBehaviorFilter(freq, nowMs = performance.now()) {
     const pb = state.pulseBehavior;
     if (!pb.enabled) {
@@ -653,6 +767,7 @@
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
         $('targetDomeGroup').setAttribute('opacity', '0');
+        resetVisualIndicators(true);
       } else if (isTracking) {
         $('trackClass').textContent = 'متوقف';
         $('trackClass').className = 'class-tag';
@@ -672,6 +787,7 @@
     state.activeJumpUntil = 0;
     resetStepGuardState();
     resetPulseBehaviorState();
+    resetVisualIndicators(true);
     updateModeUI();
   }
 
@@ -707,6 +823,7 @@
     state.activeJumpUntil = 0;
     resetStepGuardState();
     resetPulseBehaviorState();
+    resetVisualIndicators(true);
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
@@ -750,6 +867,7 @@
     state.isRunning = false;
     resetStepGuardState();
     resetPulseBehaviorState();
+    resetVisualIndicators(true);
     state.bt.connected = false;
     state.bt.status = 'disconnected';
     updateBluetoothStatusUI();
@@ -811,6 +929,7 @@
       return;
     }
 
+    // النظام الأول والثاني (مرجع ثابت f_ref + حساب Δf + تثبيت قصير عند فقدان الإشارة)
     let activeFreq = null;
     if (analysis.hasSignal && typeof analysis.frequency === 'number') {
       const guardedFreq = applyStepGuard(analysis.frequency);
@@ -859,6 +978,7 @@
         $('lockBadge').textContent = 'بحث';
         $('visLockText').classList.add('hidden');
         $('targetDomeGroup').setAttribute('opacity', '0');
+        resetVisualIndicators(false);
       }
       return;
     }
@@ -890,6 +1010,7 @@
         $('visDepthSub').textContent = '0.0m';
         $('visDiff').textContent = '0.00';
         $('targetDomeGroup').setAttribute('opacity', '0');
+        updateVisualExtraIndicators(0, false, 'neutral', 0);
       }
       engine.silenceTone();
       return;
@@ -942,10 +1063,18 @@
         $('targetDomeGroup').setAttribute('opacity', '0');
       } else {
         visClassEl.textContent = classification;
-        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative' : '');
-        const opacity = clamp(0.75 + (strengthPct / 100) * 0.25, 0.75, 1);
-        $('targetDomeGroup').setAttribute('opacity', opacity.toFixed(2));
+        visClassEl.className = 'class-tag ' + (toneType === 'positive' ? 'class-positive' : toneType === 'negative' ? 'class-negative');
+        const color = toneType === 'positive' ? '#22c55e' : '#eab308';
+        const scale = 0.55 + (strengthPct / 100) * 0.85;
+        const opacity = clamp(0.28 + (strengthPct / 100) * 0.72, 0.28, 1);
+        const domeGroup = $('targetDomeGroup');
+        $('domeShell').setAttribute('stroke', color);
+        $('domeRing').setAttribute('stroke', color);
+        domeGroup.setAttribute('opacity', opacity.toFixed(2));
+        domeGroup.setAttribute('transform', `translate(110 95) scale(${scale.toFixed(2)}) translate(-110 -95)`);
       }
+
+      updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct);
     }
 
     if (inTolerance) {
@@ -1091,6 +1220,7 @@
     if (state.lastValidFreq === null) return;
     state.referenceFreq = state.lastValidFreq;
     state.smoothedDiff = 0;
+    resetVisualIndicators(true);
     $('classicRef').textContent = state.referenceFreq.toFixed(2);
     $('visRef').textContent = state.referenceFreq.toFixed(2);
     $('classicDiff').textContent = '0.00';
@@ -1280,3 +1410,133 @@
 
         if (
           !Number.isFinite(pbMinCount) || pbMinCount < 2 || pbMinCount > 20 ||
+          !Number.isFinite(maxJump) || maxJump <= 0 ||
+          !Number.isFinite(maxRate) || maxRate <= 0 ||
+          !Number.isFinite(stabWin) || stabWin < 50 ||
+          !Number.isFinite(stabDelta) || stabDelta <= 0
+        ) {
+          if ($('btWarning')) {
+            $('btWarning').textContent = 'يرجى إدخال قيم صحيحة وموجبة لإعدادات حارس التدرج وسلوك الضربات المتتابعة.';
+            $('btWarning').classList.remove('hidden');
+          }
+          return;
+        }
+
+        if ($('btWarning')) $('btWarning').classList.add('hidden');
+
+        const btChanged = state.bt.enabled !== btEnabled;
+        state.bt.enabled = btEnabled;
+        state.bt.receiveOnly = true;
+        state.bt.preventOutputToBt = true;
+        state.bt.preventInternalMicFallback = true;
+        state.bt.externalSpeakerDiffAlert = extAlert;
+
+        state.stepGuard.enabled = sgEnabled;
+        state.stepGuard.maxJumpHz = clamp(maxJump, 1, 10000);
+        state.stepGuard.maxRateHzPerSec = clamp(maxRate, 1, 5000);
+        state.stepGuard.stabilityWindowMs = clamp(stabWin, 50, 5000);
+        state.stepGuard.stabilityMaxDeltaHz = clamp(stabDelta, 0.1, 500);
+
+        state.pulseBehavior.enabled = pbEnabled;
+        state.pulseBehavior.minConsecutivePulses = clamp(pbMinCount, 2, 20);
+
+        resetStepGuardState();
+        resetPulseBehaviorState();
+
+        saveSettings();
+        syncControlsFromState(false);
+        if ($('btModal')) $('btModal').classList.add('hidden');
+
+        if (btChanged && state.isRunning) {
+          await stopSession();
+        }
+      });
+    }
+
+    document.querySelectorAll('.open-band-modal').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('bandWarning').classList.add('hidden');
+        $('bandModal').classList.remove('hidden');
+      });
+    });
+
+    $('closeBandModal').addEventListener('click', () => {
+      $('bandModal').classList.add('hidden');
+    });
+
+    $('saveBandBtn').addEventListener('click', () => {
+      const enabled = $('bandEnabledInput').checked;
+      const minHz = parseFloat($('bandMinInput').value);
+      const maxHz = parseFloat($('bandMaxInput').value);
+
+      if (!Number.isFinite(minHz) || minHz <= 0 || !Number.isFinite(maxHz) || maxHz <= minHz) {
+        $('bandWarning').textContent = 'يجب أن يكون الحد الأدنى موجباً والحد الأعلى أكبر منه.';
+        $('bandWarning').classList.remove('hidden');
+        return;
+      }
+
+      if (engine.nyquist > 0 && maxHz > engine.nyquist) {
+        $('bandWarning').textContent = `تنبيه: الحد الأعلى يتجاوز نصف معدل العينات الحالي (${Math.round(engine.nyquist)} Hz).`;
+        $('bandWarning').classList.remove('hidden');
+      } else {
+        $('bandWarning').classList.add('hidden');
+      }
+
+      state.band = { enabled, minHz, maxHz };
+      state.companionFreq = null;
+      state.smoothedDiff = 0;
+      resetPulseBehaviorState();
+      saveSettings();
+      syncControlsFromState(true);
+      $('bandModal').classList.add('hidden');
+    });
+
+    document.querySelectorAll('.open-yt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        recordStatEvent('youtube_click', { mode: state.mode });
+        if (!navigator.onLine) {
+          $('infoModalTitle').textContent = 'قناة DIY GOLD DETECTOR';
+          $('infoModalBody').textContent = 'لا يوجد اتصال بالإنترنت حالياً؛ يسعدني زيارتك للقناة عندما يعود الاتصال.';
+          $('infoModal').classList.remove('hidden');
+          return;
+        }
+        window.open(YT_URL, '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    $('helpBtn').addEventListener('click', () => {
+      $('infoModalTitle').textContent = 'إرشادات سريعة';
+      $('infoModalBody').textContent = 'التطبيق يقيس التردد الصوتي القادم من الدارة أو الميكروفون ويحلل تغيره. في النظام الأول والثاني اعتمد التردد المرجعي أولاً، وفي التتبع الترددي يتابع التطبيق القفزات تلقائياً دون مرجع ثابت.';
+      $('infoModal').classList.remove('hidden');
+    });
+
+    $('closeInfoModal').addEventListener('click', () => {
+      $('infoModal').classList.add('hidden');
+    });
+
+    $('dismissAnnouncementBtn').addEventListener('click', () => {
+      const banner = $('floatingAnnouncement');
+      const msgId = banner.dataset.msgId;
+      if (msgId) {
+        try { localStorage.setItem(DISMISSED_MSG_KEY, msgId); } catch (_) {}
+      }
+      banner.classList.add('hidden');
+    });
+
+    window.addEventListener('online', () => {
+      flushPendingStats();
+      loadFloatingAnnouncement();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      recordStatEvent('app_installed', {});
+    });
+  }
+
+  loadSettings();
+  syncControlsFromState(true);
+  bindEvents();
+  updateModeUI();
+  recordStatEvent('app_open', {});
+  loadFloatingAnnouncement();
+})();
