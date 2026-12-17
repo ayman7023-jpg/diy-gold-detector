@@ -22,6 +22,7 @@
           <span id="modeBadgeIcon" class="mode-icon" aria-hidden="true"></span>
           <h1 id="systemTitle">كاشف المعادن</h1>
           <span id="liveBadge" class="live-badge hidden">تحليل مباشر • LIVE</span>
+          <span id="btConnectedBadge" class="live-badge hidden">متصل • <b id="btConnectedName"></b></span>
         </div>
         <button id="helpBtn" type="button" class="btn-mini" title="مساعدة">؟</button>
       </div>
@@ -256,6 +257,16 @@
         <label class="toggle-row">
           <input type="checkbox" id="stepGuardEnabledInput" checked />
           <span>تفعيل حارس التدرج والاستقرار (يعمل فقط عند ربط البلوتوث)</span>
+        </label>
+
+        <label class="toggle-row">
+          <input type="checkbox" id="pulseBehaviorEnabledInput" checked />
+          <span>عزل البيئة بسلوك التردد المعتمد (ضربات متتابعة: شبه ثابت / متزايد / متناقص)</span>
+        </label>
+
+        <label class="field-col">
+          <span>الحد الأدنى للضربات المتتابعة لاعتماد التردد</span>
+          <input type="number" id="pulseMinCountInput" min="2" max="20" step="1" value="3" class="ltr-num" />
         </label>
 
         <label class="field-col">
