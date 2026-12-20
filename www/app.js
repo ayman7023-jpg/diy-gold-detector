@@ -30,14 +30,18 @@
       engine.silenceTone();
       if (state.mode === 'classic') {
         $('classicFreq').textContent = '--';
-        $('classicDiff').textContent = '--';$('classicState').textContent = 'بانتظار إشارة';
+        $('classicDiff').textContent = '--';
+        $('classicState').textContent = 'بانتظار إشارة';
         $('classicClass').textContent = 'لا إشارة';
         $('classicClass').className = 'class-tag';
         updateClassicBar(0);
       } else if (state.mode === 'visual') {
-        $('visDiff').textContent = '--';$('visClass').textContent = 'بانتظار إشارة';
-        $('visClass').className = 'class-tag';$('lockBadge').textContent = 'بحث';
-        $('visLockText').classList.add('hidden');$('targetDomeGroup').setAttribute('opacity', '0');
+        $('visDiff').textContent = '--';
+        $('visClass').textContent = 'بانتظار إشارة';
+        $('visClass').className = 'class-tag';
+        $('lockBadge').textContent = 'بحث';
+        $('visLockText').classList.add('hidden');
+        $('targetDomeGroup').setAttribute('opacity', '0');
       }
       return;
     }
@@ -85,7 +89,8 @@
     } else if (state.mode === 'visual') {
       $('visDiff').textContent = `${signedDiff >= 0 ? '+' : ''}${signedDiff.toFixed(2)} Hz`;
       $('visStrength').textContent = `${Math.round(strengthPct)}%`;
-      $('visDepth').textContent = estimateDepthLabel(absDiff, span);$('visClass').textContent = classLabel;
+      $('visDepth').textContent = estimateDepthLabel(absDiff, span);
+      $('visClass').textContent = classLabel;
       $('visClass').className = `class-tag ${classCss}`;
 
       const isLocked = !isBalanced;
@@ -115,7 +120,8 @@
 
     if (!analysis.hasSignal || rawFreq === null) {
       $('trackFreq').textContent = '--';
-      $('trackDiff').textContent = '--';$('trackClass').textContent = 'لا إشارة';
+      $('trackDiff').textContent = '--';
+      $('trackClass').textContent = 'لا إشارة';
       $('trackClass').className = 'class-tag';
       engine.silenceTone();
       return;
@@ -272,20 +278,24 @@
 
   function bindEvents() {
     $('tabClassic')?.addEventListener('click', () => switchMode('classic'));
-    $('tabVisual')?.addEventListener('click', () => switchMode('visual'));$('tabTracking')?.addEventListener('click', () => switchMode('tracking'));
+    $('tabVisual')?.addEventListener('click', () => switchMode('visual'));
+    $('tabTracking')?.addEventListener('click', () => switchMode('tracking'));
 
     const toggleRun = () => (state.isRunning ? stopSession() : startSession());
     $('toggleClassicBtn')?.addEventListener('click', toggleRun);
-    $('toggleVisualBtn')?.addEventListener('click', toggleRun);$('toggleTrackingBtn')?.addEventListener('click', toggleRun);
+    $('toggleVisualBtn')?.addEventListener('click', toggleRun);
+    $('toggleTrackingBtn')?.addEventListener('click', toggleRun);
 
-    $('zeroClassicBtn')?.addEventListener('click', zeroReference);$('zeroVisualBtn')?.addEventListener('click', zeroReference);
+    $('zeroClassicBtn')?.addEventListener('click', zeroReference);
+    $('zeroVisualBtn')?.addEventListener('click', zeroReference);
 
     const syncTol = (val) => {
       state.toleranceHz = clamp(Number(val) || 0, 0, 50);
       syncControlsFromState(false);
       saveSettings();
     };
-    $('tolSlider')?.addEventListener('input', (e) => syncTol(e.target.value));$('tolVisSlider')?.addEventListener('input', (e) => syncTol(e.target.value));
+    $('tolSlider')?.addEventListener('input', (e) => syncTol(e.target.value));
+    $('tolVisSlider')?.addEventListener('input', (e) => syncTol(e.target.value));
 
     $('spanSlider')?.addEventListener('input', (e) => {
       state.spanHz = clamp(Number(e.target.value) || 50, 1, 1000);
@@ -305,21 +315,28 @@
       syncControlsFromState(false);
       saveSettings();
     };
-    $('soundToggle1')?.addEventListener('change', (e) => syncSound(e.target.checked));$('soundToggle3')?.addEventListener('change', (e) => syncSound(e.target.checked));
+    $('soundToggle1')?.addEventListener('change', (e) => syncSound(e.target.checked));
+    $('soundToggle3')?.addEventListener('change', (e) => syncSound(e.target.checked));
 
     const syncVib = (checked) => {
       state.vibrationEnabled = Boolean(checked);
       syncControlsFromState(false);
       saveSettings();
     };
-    $('vibToggle1')?.addEventListener('change', (e) => syncVib(e.target.checked));$('vibToggle3')?.addEventListener('change', (e) => syncVib(e.target.checked));
+    $('vibToggle1')?.addEventListener('change', (e) => syncVib(e.target.checked));
+    $('vibToggle3')?.addEventListener('change', (e) => syncVib(e.target.checked));
 
     $('trackTolSlider')?.addEventListener('input', (e) => {
       state.trackToleranceHz = clamp(Number(e.target.value) || 0.5, 0, 50);
       syncControlsFromState(false);
       saveSettings();
     });
-    $('trackTolInput')?.addEventListener('change', (e) => { state.trackToleranceHz = clamp(Number(e.target.value) \vert{}\vert{} 0.5, 0, 50); syncControlsFromState(false); saveSettings(); });$('trackSpanSlider')?.addEventListener('input', (e) => {
+    $('trackTolInput')?.addEventListener('change', (e) => {
+      state.trackToleranceHz = clamp(Number(e.target.value) || 0.5, 0, 50);
+      syncControlsFromState(false);
+      saveSettings();
+    });
+    $('trackSpanSlider')?.addEventListener('input', (e) => {
       state.trackSpanHz = clamp(Number(e.target.value) || 50, 1, 1000);
       syncControlsFromState(false);
       saveSettings();
@@ -342,21 +359,38 @@
       updateBluetoothStatusUI();
       saveSettings();
     });
-    $('btExternalSpeakerAlertInput')?.addEventListener('change', (e) => { state.bt.externalSpeakerDiffAlert = Boolean(e.target.checked); saveSettings(); });$('stepGuardEnabledInput')?.addEventListener('change', (e) => {
+    $('btExternalSpeakerAlertInput')?.addEventListener('change', (e) => {
+      state.bt.externalSpeakerDiffAlert = Boolean(e.target.checked);
+      saveSettings();
+    });
+    $('stepGuardEnabledInput')?.addEventListener('change', (e) => {
       state.stepGuard.enabled = Boolean(e.target.checked);
       state.bypassGuards = !(state.stepGuard.enabled || state.pulseBehavior.enabled);
       updateBluetoothStatusUI();
       saveSettings();
     });
-    $('pulseBehaviorEnabledInput')?.addEventListener('change', (e) => { state.pulseBehavior.enabled = Boolean(e.target.checked); state.bypassGuards = !(state.stepGuard.enabled \vert{}\vert{} state.pulseBehavior.enabled); saveSettings(); });$('pulseMinCountInput')?.addEventListener('change', (e) => {
+    $('pulseBehaviorEnabledInput')?.addEventListener('change', (e) => {
+      state.pulseBehavior.enabled = Boolean(e.target.checked);
+      state.bypassGuards = !(state.stepGuard.enabled || state.pulseBehavior.enabled);
+      saveSettings();
+    });
+    $('pulseMinCountInput')?.addEventListener('change', (e) => {
       state.pulseBehavior.minConsecutivePulses = clamp(Math.round(Number(e.target.value) || 3), 2, 20);
       saveSettings();
     });
-    $('btMaxJumpInput')?.addEventListener('change', (e) => { state.stepGuard.maxJumpHz = clamp(Number(e.target.value) \vert{}\vert{} 300, 1, 10000); saveSettings(); });$('btMaxRateInput')?.addEventListener('change', (e) => {
+    $('btMaxJumpInput')?.addEventListener('change', (e) => {
+      state.stepGuard.maxJumpHz = clamp(Number(e.target.value) || 300, 1, 10000);
+      saveSettings();
+    });
+    $('btMaxRateInput')?.addEventListener('change', (e) => {
       state.stepGuard.maxRateHzPerSec = clamp(Number(e.target.value) || 50, 1, 5000);
       saveSettings();
     });
-    $('btStabilityWindowInput')?.addEventListener('change', (e) => { state.stepGuard.stabilityWindowMs = clamp(Number(e.target.value) \vert{}\vert{} 400, 50, 5000); saveSettings(); });$('btStabilityDeltaInput')?.addEventListener('change', (e) => {
+    $('btStabilityWindowInput')?.addEventListener('change', (e) => {
+      state.stepGuard.stabilityWindowMs = clamp(Number(e.target.value) || 400, 50, 5000);
+      saveSettings();
+    });
+    $('btStabilityDeltaInput')?.addEventListener('change', (e) => {
       state.stepGuard.stabilityMaxDeltaHz = clamp(Number(e.target.value) || 8, 0.1, 500);
       saveSettings();
     });
@@ -385,4 +419,9 @@
     flushPendingStats();
   }
 
-  if (document.readyState === 'loading
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
