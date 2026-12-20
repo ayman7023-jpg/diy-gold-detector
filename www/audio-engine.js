@@ -4,6 +4,7 @@ class AudioFrequencyEngine {
     this.mediaStream = null;
     this.sourceNode = null;
     this.processorNode = null;
+    this.silentGain = null;
     this.beepOsc = null;
     this.beepGain = null;
     this.alertAudioEl = null;
@@ -13,7 +14,6 @@ class AudioFrequencyEngine {
     this.sampleRate = 0;
     this.nyquist = 0;
 
-    // نافذة أخف لتفادي خنق الخيط الرئيسي (يمكن رفعها لاحقاً إلى AudioWorklet)
     this.windowSize = 2048;
     this.hopSize = 2048;
     this.ringBuffer = new Float32Array(this.windowSize);
@@ -25,7 +25,12 @@ class AudioFrequencyEngine {
       this.hannWindow[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (this.windowSize - 1)));
     }
 
-    this.bandConfig = { enabled: false, minHz: 14500, maxHz: 15000 };
+    this.bandConfig = {
+      enabled: false,
+      minHz: 14500,
+      maxHz: 15000
+    };
+
     this.btConfig = {
       enabled: false,
       receiveOnly: true,
@@ -76,16 +81,27 @@ class AudioFrequencyEngine {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
       return { ok: true, deviceId: null };
     }
+
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const inputs = devices.filter((d) => d.kind === 'audioinput');
       const btInput = inputs.find((d) => {
         const label = (d.label || '').toLowerCase();
-        return ['bluetooth', 'bt', 'airpods', 'buds', 'headset', 'hands-free', 'a2dp', 'hfp'].some((k) =>
-          label.includes(k)
-        );
+        return [
+          'bluetooth',
+          'bt',
+          'airpods',
+          'buds',
+          'headset',
+          'hands-free',
+          'a2dp',
+          'hfp'
+        ].some((k) => label.includes(k));
       });
-      if (btInput) return { ok: true, deviceId: btInput.deviceId || null };
+
+      if (btInput) {
+        return { ok: true, deviceId: btInput.deviceId || null };
+      }
 
       if (this.btConfig.preventInternalMicFallback && inputs.some((d) => d.label)) {
         return {
@@ -93,6 +109,7 @@ class AudioFrequencyEngine {
           error: 'وضع البلوتوث مفعّل ولا يوجد مدخل بلوتوث ظاهر؛ تم منع السقوط على الميكروفون الداخلي.'
         };
       }
+
       return { ok: true, deviceId: null };
     } catch (_) {
       return { ok: true, deviceId: null };
@@ -135,7 +152,10 @@ class AudioFrequencyEngine {
     if (this.isRunning) return;
     this.onAnalysis = onAnalysis;
     this.onError = onError;
-    if (options && options.bluetooth) this.setBluetoothConfig(options.bluetooth);
+
+    if (options && options.bluetooth) {
+      this.setBluetoothConfig(options.bluetooth);
+    }
 
     try {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -146,7 +166,9 @@ class AudioFrequencyEngine {
       let selectedInputId = null;
       if (this.btConfig.enabled) {
         const btCheck = await this.resolveBluetoothAudioInput();
-        if (!btCheck.ok) throw new Error(btCheck.error);
+        if (!btCheck.ok) {
+          throw new Error(btCheck.error);
+        }
         selectedInputId = btCheck.deviceId;
       }
 
@@ -164,10 +186,13 @@ class AudioFrequencyEngine {
 
       this.mediaStream = await navigator.mediaDevices.getUserMedia(audioConstraints);
       this.audioCtx = new AudioContextClass();
-      if (this.audioCtx.state === 'suspended') await this.audioCtx.resume();
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume();
+      }
 
       this.sampleRate = this.audioCtx.sampleRate || 48000;
       this.nyquist = this.sampleRate / 2;
+
       this.ringBuffer.fill(0);
       this.cleanedBuffer.fill(0);
       this.samplesSinceLastHop = 0;
@@ -176,9 +201,8 @@ class AudioFrequencyEngine {
       this.sourceNode = this.audioCtx.createMediaStreamSource(this.mediaStream);
       this.processorNode = this.audioCtx.createScriptProcessor(this.windowSize, 1, 1);
 
-      // كسب صفري لمنع أي صدى أو حلقة صوتية على المخرج
-      const silentGain = this.audioCtx.createGain();
-      silentGain.gain.value = 0;
+      this.silentGain = this.audioCtx.createGain();
+      this.silentGain.gain.value = 0;
 
       this.processorNode.onaudioprocess = (event) => {
         if (!this.isRunning) return;
@@ -186,8 +210,8 @@ class AudioFrequencyEngine {
       };
 
       this.sourceNode.connect(this.processorNode);
-      this.processorNode.connect(silentGain);
-      silentGain.connect(this.audioCtx.destination);
+      this.processorNode.connect(this.silentGain);
+      this.silentGain.connect(this.audioCtx.destination);
 
       this.setupToneGenerator();
       if (this.btConfig.enabled && this.btConfig.externalSpeakerDiffAlert) {
@@ -214,13 +238,17 @@ class AudioFrequencyEngine {
       this.beepOsc.connect(this.beepGain);
 
       if (this.btConfig.enabled && this.btConfig.preventOutputToBt) {
-        if (this.btConfig.externalSpeakerDiffAlert && this.audioCtx.createMediaStreamDestination) {
+        if (
+          this.btConfig.externalSpeakerDiffAlert &&
+          typeof this.audioCtx.createMediaStreamDestination === 'function'
+        ) {
           this.alertStreamDest = this.audioCtx.createMediaStreamDestination();
           this.beepGain.connect(this.alertStreamDest);
         }
       } else {
         this.beepGain.connect(this.audioCtx.destination);
       }
+
       this.beepOsc.start();
     } catch (_) {
       this.beepOsc = null;
@@ -233,6 +261,7 @@ class AudioFrequencyEngine {
       this.silenceTone();
       return;
     }
+
     if (this.btConfig.enabled && (isBalanced || !this.btConfig.externalSpeakerDiffAlert)) {
       this.silenceTone();
       return;
@@ -259,7 +288,8 @@ class AudioFrequencyEngine {
     this.silenceTone();
 
     if (this.beepOsc) {
-      try { this.beepOsc.stop(); this.beepOsc.disconnect(); } catch (_) {}
+      try { this.beepOsc.stop(); } catch (_) {}
+      try { this.beepOsc.disconnect(); } catch (_) {}
       this.beepOsc = null;
     }
     if (this.beepGain) {
@@ -267,14 +297,22 @@ class AudioFrequencyEngine {
       this.beepGain = null;
     }
     if (this.alertAudioEl) {
-      try { this.alertAudioEl.pause(); this.alertAudioEl.srcObject = null; } catch (_) {}
+      try {
+        this.alertAudioEl.pause();
+        this.alertAudioEl.srcObject = null;
+      } catch (_) {}
       this.alertAudioEl = null;
     }
     this.alertStreamDest = null;
 
     if (this.processorNode) {
-      try { this.processorNode.disconnect(); this.processorNode.onaudioprocess = null; } catch (_) {}
+      try { this.processorNode.disconnect(); } catch (_) {}
+      this.processorNode.onaudioprocess = null;
       this.processorNode = null;
+    }
+    if (this.silentGain) {
+      try { this.silentGain.disconnect(); } catch (_) {}
+      this.silentGain = null;
     }
     if (this.sourceNode) {
       try { this.sourceNode.disconnect(); } catch (_) {}
@@ -289,6 +327,7 @@ class AudioFrequencyEngine {
       this.audioCtx = null;
     }
     this.trackedFreq = null;
+    this.samplesSinceLastHop = 0;
   }
 
   pushSamples(chunk) {
@@ -299,11 +338,14 @@ class AudioFrequencyEngine {
       this.ringBuffer.copyWithin(0, len);
       this.ringBuffer.set(chunk, this.windowSize - len);
     }
+
     this.samplesSinceLastHop += len;
     if (this.samplesSinceLastHop >= this.hopSize) {
       this.samplesSinceLastHop = 0;
       const result = this.analyzeWindow({ useZeroCrossing: true });
-      if (typeof this.onAnalysis === 'function') this.onAnalysis(result);
+      if (typeof this.onAnalysis === 'function') {
+        this.onAnalysis(result);
+      }
     }
   }
 
@@ -325,20 +367,35 @@ class AudioFrequencyEngine {
     const rms = Math.sqrt(sqSum / N);
     if (rms < this.minSignalRms) {
       this.trackedFreq = null;
-      return { hasSignal: false, frequency: null, rawSpectralFreq: null, rms, sampleRate: this.sampleRate, nyquist: this.nyquist };
+      return {
+        hasSignal: false,
+        frequency: null,
+        rawSpectralFreq: null,
+        rms,
+        sampleRate: this.sampleRate,
+        nyquist: this.nyquist
+      };
     }
 
     let minF = 25;
     let maxF = Math.min(this.nyquist - 1, 20000);
+
     if (this.bandConfig.enabled) {
       minF = Math.max(1, this.bandConfig.minHz);
       maxF = Math.min(this.nyquist, this.bandConfig.maxHz);
       if (minF >= maxF || minF >= this.nyquist) {
-        return { hasSignal: false, frequency: null, rawSpectralFreq: null, rms, sampleRate: this.sampleRate, nyquist: this.nyquist, outOfNyquist: true };
+        return {
+          hasSignal: false,
+          frequency: null,
+          rawSpectralFreq: null,
+          rms,
+          sampleRate: this.sampleRate,
+          nyquist: this.nyquist,
+          outOfNyquist: true
+        };
       }
     }
 
-    // خطوة أوسع في النطاق المفتوح لمنع تجمّد الخيط الرئيسي
     const coarseStep = this.bandConfig.enabled ? 1.0 : 25.0;
     let bestFreq = null;
     let bestMag = 0;
@@ -353,7 +410,14 @@ class AudioFrequencyEngine {
 
     if (bestFreq === null || bestMag <= 1e-6) {
       this.trackedFreq = null;
-      return { hasSignal: false, frequency: null, rawSpectralFreq: null, rms, sampleRate: this.sampleRate, nyquist: this.nyquist };
+      return {
+        hasSignal: false,
+        frequency: null,
+        rawSpectralFreq: null,
+        rms,
+        sampleRate: this.sampleRate,
+        nyquist: this.nyquist
+      };
     }
 
     let refinedFreq = bestFreq;
@@ -379,7 +443,15 @@ class AudioFrequencyEngine {
     }
 
     this.trackedFreq = refinedFreq;
-    return { hasSignal: true, frequency: refinedFreq, rawSpectralFreq: refinedFreq, rms, sampleRate: this.sampleRate, nyquist: this.nyquist };
+
+    return {
+      hasSignal: true,
+      frequency: refinedFreq,
+      rawSpectralFreq: refinedFreq,
+      rms,
+      sampleRate: this.sampleRate,
+      nyquist: this.nyquist
+    };
   }
 
   goertzelHannMagnitude(samples, targetFreq, sampleRate) {
@@ -388,7 +460,10 @@ class AudioFrequencyEngine {
     const coeff = 2 * Math.cos(omega);
     const cosW = Math.cos(omega);
     const sinW = Math.sin(omega);
-    let q0 = 0, q1 = 0, q2 = 0;
+
+    let q0 = 0;
+    let q1 = 0;
+    let q2 = 0;
 
     for (let i = 0; i < N; i++) {
       const x = samples[i] * this.hannWindow[i];
@@ -396,6 +471,7 @@ class AudioFrequencyEngine {
       q2 = q1;
       q1 = q0;
     }
+
     const real = q1 - q2 * cosW;
     const imag = q1 * sinW;
     return Math.sqrt(real * real + imag * imag);
@@ -404,7 +480,9 @@ class AudioFrequencyEngine {
   estimateZeroCrossingFreq(samples, approxFreq, sampleRate) {
     if (approxFreq <= 0) return null;
     const expectedPeriodSamples = sampleRate / approxFreq;
-    let crossings = 0, firstIdx = -1, lastIdx = -1;
+    let crossings = 0;
+    let firstIdx = -1;
+    let lastIdx = -1;
 
     for (let i = 1; i < samples.length; i++) {
       if (samples[i - 1] < 0 && samples[i] >= 0) {
@@ -415,6 +493,7 @@ class AudioFrequencyEngine {
         crossings++;
       }
     }
+
     if (crossings >= 3 && lastIdx > firstIdx) {
       const avgPeriod = (lastIdx - firstIdx) / (crossings - 1);
       if (Math.abs(avgPeriod - expectedPeriodSamples) < expectedPeriodSamples * 0.25) {
