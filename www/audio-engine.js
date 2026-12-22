@@ -25,6 +25,8 @@ class AudioFrequencyEngine {
     this.windowSize = this.minWindowSize;
     this.hopSize = this.windowSize >> 2;
     this.processorBufferSize = 4096;
+    this.dspWorker = null;
+    this.dspWorkerReady = false;
 
     this.ringBuffer = new Float32Array(this.windowSize);
     this.analysisBuffer = new Float32Array(this.windowSize);
@@ -68,6 +70,40 @@ class AudioFrequencyEngine {
     this._lastRouteTime = 0;
 
     this._configureBuffers();
+  }
+
+  _createDspWorker() {
+    if (typeof Worker !== 'function') return false;
+    try {
+      this.dspWorker = new Worker(new URL('./frequency-worker.js', window.location.href));
+      this.dspWorker.onmessage = (event) => {
+        const message = event.data || {};
+        if (message.type === 'ready') {
+          this.dspWorkerReady = true;
+          return;
+        }
+        if (message.type !== 'analysis') return;
+        const result = message.result;
+        if (!result) return;
+        this.trackedFreq = result.hasSignal ? result.frequency : null;
+        if (typeof this.onAnalysis === 'function') this.onAnalysis(result);
+      };
+      this.dspWorker.onerror = () => {
+        if (typeof this.onError === 'function') {
+          this.onError('تعطل عامل تحليل التردد في الخلفية.');
+        }
+      };
+      this.dspWorker.postMessage({
+        type: 'init',
+        sampleRate: this.sampleRate,
+        bandConfig: this.bandConfig
+      });
+      return true;
+    } catch (_) {
+      this.dspWorker = null;
+      this.dspWorkerReady = false;
+      return false;
+    }
   }
 
   static nextPowerOfTwo(value) {
@@ -138,6 +174,9 @@ class AudioFrequencyEngine {
       minCycles: Number.isFinite(Number(cfg.minCycles)) ? Number(cfg.minCycles) : 3
     };
     this._configureBuffers();
+    if (this.dspWorker) {
+      this.dspWorker.postMessage({ type: 'set-band', config: this.bandConfig });
+    }
   }
 
   setBluetoothConfig(config) {
@@ -162,6 +201,7 @@ class AudioFrequencyEngine {
     this.jumpCandidate = null;
     this.jumpCandidateCount = 0;
     this.invalidWindows = 0;
+    if (this.dspWorker) this.dspWorker.postMessage({ type: 'reset' });
   }
 
   async resolveBluetoothAudioInput() {
@@ -276,6 +316,10 @@ class AudioFrequencyEngine {
       this.sampleRate = this.audioCtx.sampleRate || 48000;
       this.nyquist = this.sampleRate / 2;
       this._configureBuffers();
+      const workerAvailable = this._createDspWorker();
+      if (!workerAvailable && this.windowSize > 16384) {
+        throw new Error('المتصفح لا يدعم عامل المعالجة الخلفية اللازم لهذا النطاق منخفض التردد.');
+      }
 
       this.sourceNode = this.audioCtx.createMediaStreamSource(this.mediaStream);
       this.processorNode = this.audioCtx.createScriptProcessor(
@@ -286,7 +330,13 @@ class AudioFrequencyEngine {
 
       this.processorNode.onaudioprocess = (event) => {
         if (!this.isRunning) return;
-        this.pushSamples(event.inputBuffer.getChannelData(0));
+        const input = event.inputBuffer.getChannelData(0);
+        if (this.dspWorker) {
+          const copy = new Float32Array(input);
+          this.dspWorker.postMessage({ type: 'samples', buffer: copy.buffer }, [copy.buffer]);
+        } else {
+          this.pushSamples(input);
+        }
       };
 
       this.sourceNode.connect(this.processorNode);
@@ -363,6 +413,11 @@ class AudioFrequencyEngine {
   stop() {
     this.isRunning = false;
     this.silenceTone();
+    if (this.dspWorker) {
+      this.dspWorker.terminate();
+      this.dspWorker = null;
+      this.dspWorkerReady = false;
+    }
 
     if (this.beepOsc) {
       try { this.beepOsc.stop(); } catch (_) {}
