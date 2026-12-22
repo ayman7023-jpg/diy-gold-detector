@@ -5,11 +5,11 @@ compatibility_date = "2026-12-10"
 [assets]
 directory = "./www"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/admin.html"]
 
 [vars]
 GITHUB_REPO = "ayman7023-jpg/diy-gold-detector"
-GITHUB_BRANCH = "main"
+GITHUB_BRANCH = "feature/spec-aligned-rebuild"
 
 [[kv_namespaces]]
 binding = "ANNOUNCEMENTS_KV"
