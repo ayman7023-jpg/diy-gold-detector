@@ -20,11 +20,6 @@
       </div>
     </div>
 
-    <div class="header-env-bar">
-      <button id="toggleFreqEnvBtn" type="button" class="env-toggle-btn is-active">بيئة التردد: تشغيل</button>
-      <span id="freqEnvBadge" class="env-badge">بانتظار إشارة</span>
-    </div>
-
     <nav class="mode-tabs" aria-label="تبديل الأنظمة">
       <button id="tabClassic" type="button" class="tab-btn active">1. كلاسيك</button>
       <button id="tabVisual" type="button" class="tab-btn">2. مرئي</button>
@@ -110,12 +105,12 @@
     <!-- أزرار التشغيل والتصفير -->
     <section id="hudBottomClassic" class="actions-bar">
       <button id="toggleClassicBtn" type="button" class="primary-btn">تشغيل</button>
-      <button id="zeroClassicBtn" type="button" class="secondary-btn" disabled>تصفير المرجع</button>
+      <button id="zeroClassicBtn" type="button" class="secondary-btn" disabled>تعيين المرجع</button>
     </section>
 
     <section id="hudBottomVisual" class="actions-bar hidden">
       <button id="toggleVisualBtn" type="button" class="primary-btn">تشغيل</button>
-      <button id="zeroVisualBtn" type="button" class="secondary-btn" disabled>تصفير المرجع</button>
+      <button id="zeroVisualBtn" type="button" class="secondary-btn" disabled>تعيين المرجع</button>
     </section>
 
     <section id="hudBottomTracking" class="actions-bar hidden">
@@ -144,21 +139,11 @@
     </section>
 
     <section class="panel-card">
-      <h2>إعدادات التتبع والنطاق والبلوتوث</h2>
-      <div class="grid-2">
-        <label>سماحية القياس المشتركة: <span id="trackTolLabel">0.50 Hz</span>
-          <input id="trackTolSlider" type="range" min="0" max="250" step="0.1" value="0.5" />
-          <input id="trackTolInput" type="number" min="0" max="250" step="0.1" value="0.50" />
-        </label>
-        <label>حساسية المؤشر المشتركة: <span id="trackSpanLabel">50 Hz</span>
-          <input id="trackSpanSlider" type="range" min="0" max="250" step="1" value="50" />
-        </label>
-      </div>
-
+      <h2>إعدادات مصدر الإشارة</h2>
       <div class="grid-3">
-        <label><input id="bandEnabledInput" type="checkbox" /> تحديد نطاق</label>
-        <input id="bandMinInput" type="number" value="14500" />
-        <input id="bandMaxInput" type="number" value="15000" />
+        <label><input id="bandEnabledInput" type="checkbox" /> تحديد نطاق التردد</label>
+        <input id="bandMinInput" type="number" min="0.1" max="24000" step="0.1" value="14500" aria-label="أدنى تردد" />
+        <input id="bandMaxInput" type="number" min="0.2" max="24000" step="0.1" value="15000" aria-label="أعلى تردد" />
         <button id="applyBandBtn" type="button" class="secondary-btn">تطبيق النطاق</button>
       </div>
 
