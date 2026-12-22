@@ -1,921 +1,773 @@
 (function () {
-  const YT_URL = 'https://youtube.com/@ayman-2021?si=dUaCf-yge_TH6K94';
-  const STORAGE_KEY = 'diy_gd_settings_v1';
-  const DISMISSED_MSG_KEY = 'diy_gd_dismissed_msg_id';
-  const PENDING_STATS_KEY = 'diy_gd_pending_stats_v1';
-  const SEEN_EVENTS_KEY = 'diy_gd_seen_events_v1';
+  'use strict';
+
+  const SETTINGS_KEY = 'diy_gd_settings_v2';
+  const DISMISSED_MESSAGE_KEY = 'diy_gd_dismissed_message';
+  const PENDING_STATS_KEY = 'diy_gd_pending_stats_v2';
+  const SEEN_EVENTS_KEY = 'diy_gd_seen_events_v2';
 
   const state = {
-    mode: 'classic', // 'classic' | 'visual' | 'tracking'
     isRunning: false,
-    referenceFreq: null,
-    lastValidFreq: null,
-    // إعدادات النظام الأول والثاني
+    cameraMode: 'off',
+    currentFrequency: null,
+    referenceFrequency: null,
+    lastAnalysis: null,
     toleranceHz: 0.5,
-    spanHz: 50,
+    sensitivityHz: 50,
     soundEnabled: false,
     vibrationEnabled: false,
-
-    // مؤشرات الكاشف المرئي الإضافية
-    visualPeakAbsDiff: 0,
-    visualPulsePhase: false,
-    visualArcCount: 2,
-
-    // نطاق التردد المشترك
+    selectedInputId: '',
     band: {
       enabled: false,
-      minHz: 14500,
-      maxHz: 15000
+      minHz: 20,
+      maxHz: 22000
     },
-
-    // إعدادات وحالة وضع البلوتوث (استقبال فقط)
-    bt: {
+    bluetooth: {
       enabled: false,
-      receiveOnly: true,
-      preventOutputToBt: true,
-      preventInternalMicFallback: true,
-      externalSpeakerDiffAlert: true,
-      connected: false,
-      deviceName: '',
-      status: 'disconnected'
+      externalSpeakerAlert: true,
+      preventInternalMicFallback: true
     }
   };
 
   const engine = new AudioFrequencyEngine();
-  let cameraStream = null;
-  let lastVibTs = 0;
-  let btAlertAudioEl = null;
-  let btAlertStreamDest = null;
-
   const $ = (id) => document.getElementById(id);
+  let cameraStream = null;
+  let renderer3D = null;
+  let lastVibrationAt = 0;
+  let wakeLock = null;
+  let cameraStartPromise = null;
 
-  function clamp(val, min, max) {
-    return Math.min(max, Math.max(min, val));
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function setText(id, value) {
+    const element = $(id);
+    if (element) element.textContent = value;
+  }
+
+  function setStatus(message, kind = '') {
+    const element = $('measurementStatus');
+    if (!element) return;
+    element.textContent = message;
+    element.className = 'measurement-status' + (kind ? ' status-' + kind : '');
   }
 
   function loadSettings() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw);
-      if (typeof saved.toleranceHz === 'number') state.toleranceHz = clamp(saved.toleranceHz, 0, 250);
-      if (typeof saved.spanHz === 'number') state.spanHz = clamp(saved.spanHz, 0, 250);
+
+      if (Number.isFinite(saved.toleranceHz)) {
+        state.toleranceHz = clamp(saved.toleranceHz, 0, 250);
+      }
+      if (Number.isFinite(saved.sensitivityHz)) {
+        state.sensitivityHz = clamp(saved.sensitivityHz, 0, 250);
+      }
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
+      if (typeof saved.cameraMode === 'string' &&
+          ['off', 'camera', '3d'].includes(saved.cameraMode)) {
+        state.cameraMode = saved.cameraMode;
+      }
       if (saved.band && typeof saved.band === 'object') {
         state.band.enabled = Boolean(saved.band.enabled);
-        state.band.minHz = Math.max(0.1, Number(saved.band.minHz) || 14500);
-        state.band.maxHz = Math.max(state.band.minHz + 0.1, Number(saved.band.maxHz) || 15000);
+        state.band.minHz = clamp(Number(saved.band.minHz) || 20, 0.1, 24000);
+        state.band.maxHz = clamp(Number(saved.band.maxHz) || 22000, state.band.minHz + 0.1, 24000);
       }
-
-      if (saved.bt && typeof saved.bt === 'object') {
-        state.bt.enabled = Boolean(saved.bt.enabled);
-        state.bt.receiveOnly = true;
-        state.bt.preventOutputToBt = true;
-        state.bt.preventInternalMicFallback =
-          typeof saved.bt.preventInternalMicFallback === 'boolean'
-            ? saved.bt.preventInternalMicFallback
+      if (saved.bluetooth && typeof saved.bluetooth === 'object') {
+        state.bluetooth.enabled = Boolean(saved.bluetooth.enabled);
+        state.bluetooth.externalSpeakerAlert =
+          typeof saved.bluetooth.externalSpeakerAlert === 'boolean'
+            ? saved.bluetooth.externalSpeakerAlert
             : true;
-        state.bt.externalSpeakerDiffAlert =
-          typeof saved.bt.externalSpeakerDiffAlert === 'boolean'
-            ? saved.bt.externalSpeakerDiffAlert
-            : true;
-        if (typeof saved.bt.deviceName === 'string') {
-          state.bt.deviceName = saved.bt.deviceName.slice(0, 80);
-        }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Corrupt or unavailable local settings do not prevent the detector from starting.
+    }
   }
 
   function saveSettings() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         toleranceHz: state.toleranceHz,
-        spanHz: state.spanHz,
+        sensitivityHz: state.sensitivityHz,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
+        cameraMode: state.cameraMode,
         band: state.band,
-        bt: {
-          enabled: state.bt.enabled,
-          receiveOnly: true,
-          preventOutputToBt: true,
-          preventInternalMicFallback: state.bt.preventInternalMicFallback,
-          externalSpeakerDiffAlert: state.bt.externalSpeakerDiffAlert,
-          deviceName: state.bt.deviceName
-        }
+        bluetooth: state.bluetooth
       }));
     } catch (_) {}
   }
 
-  function applyArcCountVisual(arcCount, color) {
-    const extraArcs = [
-      { id: 'domeArc3', minCount: 3, op: '0.78' },
-      { id: 'domeArc4', minCount: 4, op: '0.72' },
-      { id: 'domeArc5', minCount: 5, op: '0.66' },
-      { id: 'domeArc6', minCount: 6, op: '0.60' },
-      { id: 'domeArc7', minCount: 7, op: '0.55' }
+  function syncSettingsUI() {
+    if ($('toleranceSlider')) $('toleranceSlider').value = state.toleranceHz;
+    setText('toleranceValue', state.toleranceHz.toFixed(2) + ' Hz');
+
+    if ($('sensitivitySlider')) $('sensitivitySlider').value = state.sensitivityHz;
+    setText('sensitivityValue', Math.round(state.sensitivityHz) + ' Hz');
+
+    if ($('soundEnabled')) $('soundEnabled').checked = state.soundEnabled;
+    if ($('vibrationEnabled')) $('vibrationEnabled').checked = state.vibrationEnabled;
+
+    if ($('bandEnabled')) $('bandEnabled').checked = state.band.enabled;
+    if ($('bandMinHz')) $('bandMinHz').value = state.band.minHz;
+    if ($('bandMaxHz')) $('bandMaxHz').value = state.band.maxHz;
+
+    if ($('bluetoothEnabled')) $('bluetoothEnabled').checked = state.bluetooth.enabled;
+    if ($('externalSpeakerAlert')) {
+      $('externalSpeakerAlert').checked = state.bluetooth.externalSpeakerAlert;
+    }
+  }
+
+  function updateReferenceButton() {
+    const button = $('setReferenceBtn');
+    if (button) button.disabled = !state.isRunning || state.currentFrequency === null;
+  }
+
+  function updateCameraModeButtons() {
+    const modes = [
+      ['cameraOffBtn', 'off'],
+      ['cameraBtn', 'camera'],
+      ['camera3dBtn', '3d']
     ];
-
-    extraArcs.forEach((arc) => {
-      const el = $(arc.id);
-      if (!el) return;
-      const active = arcCount >= arc.minCount;
-      if (color) el.setAttribute('stroke', color);
-      el.setAttribute('opacity', active ? arc.op : '0');
-    });
-  }
-
-  function resetVisualIndicators(resetPeak = true) {
-    if (resetPeak) state.visualPeakAbsDiff = 0;
-    state.visualPulsePhase = false;
-    state.visualArcCount = 2;
-    applyArcCountVisual(2, '#22c55e');
-
-    const trendBadge = $('visTrendBadge');
-    if (trendBadge) {
-      trendBadge.textContent = `حالة المؤشر: محايد • الذروة: ${state.visualPeakAbsDiff.toFixed(2)} Hz`;
-    }
-
-    const pulseCore = $('visPulseCore');
-    if (pulseCore) {
-      pulseCore.setAttribute('r', '7');
-      pulseCore.setAttribute('opacity', '0.22');
-      pulseCore.setAttribute('stroke', '#38bdf8');
-    }
-
-    const peakMarker = $('visPeakMarker');
-    if (peakMarker) peakMarker.setAttribute('opacity', '0');
-  }
-
-  function updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct = 0) {
-    if (absDiff > state.visualPeakAbsDiff) state.visualPeakAbsDiff = absDiff;
-    state.visualPulsePhase = !state.visualPulsePhase;
-
-    const trendBadge = $('visTrendBadge');
-    if (trendBadge) {
-      const direction = toneType === 'positive' ? 'ارتفاع' : toneType === 'negative' ? 'انخفاض' : 'محايد';
-      trendBadge.textContent = `الاتجاه: ${direction} • الذروة: ${state.visualPeakAbsDiff.toFixed(2)} Hz`;
-    }
-
-    const activeColor = toneType === 'positive' ? '#22c55e' : toneType === 'negative' ? '#eab308' : '#38bdf8';
-    const pulseCore = $('visPulseCore');
-    if (pulseCore) {
-      const rVal = state.visualPulsePhase ? (isLocked ? '12' : '9.5') : (isLocked ? '8' : '7');
-      const opVal = isLocked ? (state.visualPulsePhase ? '0.9' : '0.45') : (state.visualPulsePhase ? '0.45' : '0.2');
-      pulseCore.setAttribute('r', rVal);
-      pulseCore.setAttribute('opacity', opVal);
-      pulseCore.setAttribute('stroke', activeColor);
-    }
-
-    state.visualArcCount = isLocked
-      ? clamp(Math.round(2 + (clamp(strengthPct, 0, 100) / 100) * 5), 2, 7)
-      : 2;
-    applyArcCountVisual(state.visualArcCount, activeColor);
-
-    const peakMarker = $('visPeakMarker');
-    if (peakMarker) {
-      if (state.visualPeakAbsDiff > 0) {
-        const ratio = clamp(state.visualPeakAbsDiff / Math.max(1, state.spanHz), 0, 1);
-        peakMarker.setAttribute('cy', (88 - ratio * 28).toFixed(1));
-        peakMarker.setAttribute('fill', activeColor);
-        peakMarker.setAttribute('opacity', '0.9');
-      } else {
-        peakMarker.setAttribute('opacity', '0');
-      }
+    for (const [id, mode] of modes) {
+      const button = $(id);
+      if (!button) continue;
+      const active = state.cameraMode === mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
   }
 
-  function updateBluetoothStatusUI() {
-    const statusEl = $('btStatusText');
-    const badgeEl = $('btConnectedBadge');
-    const nameEl = $('btConnectedName');
+  function updateIndicator(signedDiff, isBalanced) {
+    const sensitivity = state.sensitivityHz / 250;
+    const visualDiff = signedDiff * sensitivity;
+    const ratio = clamp(visualDiff / 250, -1, 1);
+    const center = 50;
+    const position = center + ratio * 50;
+    const bar = $('indicatorBar');
+    const dot = $('indicatorDot');
 
-    if (badgeEl && nameEl) {
-      if (state.bt.enabled && state.bt.connected) {
-        nameEl.textContent = state.bt.deviceName || 'جهاز بلوتوث';
-        badgeEl.classList.remove('hidden');
-      } else {
-        nameEl.textContent = '';
-        badgeEl.classList.add('hidden');
-      }
+    if (bar) {
+      const width = Math.abs(ratio) * 50;
+      bar.style.width = width + '%';
+      bar.style.left = ratio >= 0 ? center + '%' : position + '%';
+      bar.style.background = isBalanced ? 'var(--app-blue)' :
+        signedDiff > 0 ? 'var(--app-green)' : 'var(--app-yellow)';
+    }
+    if (dot) {
+      dot.style.left = position + '%';
+      dot.style.background = isBalanced ? 'var(--app-blue)' :
+        signedDiff > 0 ? 'var(--app-green)' : 'var(--app-yellow)';
     }
 
-    if (!statusEl) return;
-    if (!state.bt.enabled) {
-      statusEl.textContent = 'معطّل (الوضع المباشر — الحارس متوقف)';
-      return;
+    return clamp((Math.abs(visualDiff) / 250) * 100, 0, 100);
+  }
+
+  function update3D(signedDiff, strengthPercent, isBalanced) {
+    if (renderer3D && state.cameraMode === '3d') {
+      renderer3D.setResponse(signedDiff, strengthPercent, isBalanced);
     }
-    if (state.bt.connected) {
-      const devText = state.bt.deviceName ? ` (${state.bt.deviceName})` : '';
-      statusEl.textContent = `متصل${devText} — استقبال فقط`;
-    } else if (state.bt.status === 'connecting') {
-      statusEl.textContent = 'جاري التحقق من البلوتوث...';
-    } else if (state.bt.status === 'error') {
-      statusEl.textContent = 'تعذر ربط البلوتوث (تم منع الميكروفون الداخلي)';
+  }
+
+  function resetResponseVisuals() {
+    updateIndicator(0, true);
+    update3D(0, 0, true);
+  }
+
+  function showNoSignal(analysis) {
+    state.currentFrequency = null;
+    setText('currentFrequency', '--');
+    setText('referenceFrequency',
+      state.referenceFrequency === null
+        ? 'غير محدد'
+        : state.referenceFrequency.toFixed(2) + ' Hz');
+    setText('frequencyDifference', '--');
+
+    if (analysis && analysis.reason === 'reacquiring') {
+      setStatus('التحقق من التردد الجديد', 'balanced');
+      setText('signalQualityNote', 'لم يعتمد التردد الجديد بعد');
+    } else if (analysis && analysis.reason === 'multiple_tones') {
+      setStatus('إشارات متعددة غير محسومة', 'error');
+      setText('signalQualityNote', 'لا توجد قراءة مفردة موثوقة');
+    } else if (analysis && analysis.reason === 'no_confident_tone') {
+      setStatus('الإشارة غير واضحة', 'error');
+      setText('signalQualityNote', 'لم يتم اعتماد قمة ترددية موثوقة');
+    } else if (analysis && analysis.reason === 'signal_too_weak') {
+      setStatus('الإشارة ضعيفة أو مفقودة', 'error');
+      setText('signalQualityNote', 'انتظار إشارة أقوى');
     } else {
-      statusEl.textContent = 'مفعّل بانتظار التشغيل والربط';
+      setStatus('لا توجد إشارة صالحة', 'error');
+      setText('signalQualityNote', 'لن يتم عرض قراءة قديمة');
     }
+
+    resetResponseVisuals();
+    engine.silenceTone();
+    updateReferenceButton();
   }
 
-  async function verifyBluetoothInputReady() {
-    state.bt.receiveOnly = true;
-    state.bt.preventOutputToBt = true;
+  function renderAnalysis(analysis) {
+    if (!state.isRunning || !analysis) return;
+    state.lastAnalysis = analysis;
 
-    if (!state.bt.enabled) {
-      state.bt.connected = false;
-      state.bt.status = 'disconnected';
-      updateBluetoothStatusUI();
-      return { ok: true };
-    }
-
-    state.bt.status = 'connecting';
-    updateBluetoothStatusUI();
-
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
-      state.bt.connected = false;
-      state.bt.status = 'error';
-      updateBluetoothStatusUI();
-      return { ok: false, error: 'المتصفح لا يدعم فحص أجهزة الإدخال؛ تم منع السقوط على الميكروفون الداخلي.' };
-    }
-
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const audioInputs = devices.filter((d) => d.kind === 'audioinput');
-      const btInput = audioInputs.find((d) => {
-        const label = (d.label || '').toLowerCase();
-        return ['bluetooth', 'bt', 'airpods', 'buds', 'headset', 'hands-free', 'a2dp', 'hfp'].some((k) => label.includes(k));
-      });
-
-      if (btInput) {
-        state.bt.connected = true;
-        state.bt.status = 'connected';
-        state.bt.deviceName = btInput.label || state.bt.deviceName || 'جهاز بلوتوث';
-        updateBluetoothStatusUI();
-        return { ok: true, device: btInput };
-      }
-
-      if (state.bt.preventInternalMicFallback) {
-        state.bt.connected = false;
-        state.bt.status = 'disconnected';
-        updateBluetoothStatusUI();
-        return { ok: false, error: 'لا يوجد جهاز استقبال بلوتوث متصل؛ تم منع السقوط على الميكروفون الداخلي.' };
-      }
-
-      state.bt.connected = false;
-      state.bt.status = 'disconnected';
-      updateBluetoothStatusUI();
-      return { ok: true };
-    } catch (_) {
-      state.bt.connected = false;
-      state.bt.status = 'error';
-      updateBluetoothStatusUI();
-      return { ok: false, error: 'تعذر التحقق من اتصال البلوتوث.' };
-    }
-  }
-
-  async function routeAlertToExternalSpeakerIfPossible() {
-    if (!state.bt.enabled || !state.bt.externalSpeakerDiffAlert) return;
-    if (typeof navigator.mediaDevices?.enumerateDevices !== 'function') return;
-
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const speaker = devices.find((d) => {
-        if (d.kind !== 'audiooutput') return false;
-        const label = (d.label || '').toLowerCase();
-        const isBtOut = ['bluetooth', 'airpods', 'buds', 'hands-free', 'headset'].some((k) => label.includes(k));
-        if (isBtOut) return false;
-        return ['speaker', 'external', 'loudspeaker', 'سماعة'].some((k) => label.includes(k)) || d.deviceId === 'default';
-      });
-
-      if (!btAlertAudioEl && typeof Audio !== 'undefined') {
-        btAlertAudioEl = new Audio();
-        btAlertAudioEl.autoplay = true;
-        btAlertAudioEl.playsInline = true;
-      }
-      if (btAlertAudioEl && speaker && typeof btAlertAudioEl.setSinkId === 'function' && speaker.deviceId) {
-        await btAlertAudioEl.setSinkId(speaker.deviceId).catch(() => {});
-      }
-      const ctx = engine && engine.audioCtx ? engine.audioCtx : null;
-      if (ctx && typeof ctx.createMediaStreamDestination === 'function' && btAlertAudioEl) {
-        if (!btAlertStreamDest) btAlertStreamDest = ctx.createMediaStreamDestination();
-        if (btAlertAudioEl.srcObject !== btAlertStreamDest.stream) {
-          btAlertAudioEl.srcObject = btAlertStreamDest.stream;
-        }
-      }
-    } catch (_) {}
-  }
-
-  function emitAlertToneWithBtRules(enabled, diffValue, spanValue, isBalanced) {
-    // Silence is mandatory inside the tolerance window, regardless of output route.
-    if (!enabled || isBalanced) {
-      engine.silenceTone();
+    if (!analysis.hasSignal ||
+        typeof analysis.frequency !== 'number' ||
+        !Number.isFinite(analysis.frequency)) {
+      showNoSignal(analysis);
       return;
     }
-    if (state.bt.enabled && !state.bt.externalSpeakerDiffAlert) {
+
+    const current = analysis.frequency;
+    state.currentFrequency = current;
+    setText('currentFrequency', current.toFixed(2) + ' Hz');
+    setText('signalQualityNote',
+      'نافذة ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms · RMS ' +
+      (analysis.rms || 0).toFixed(4));
+
+    if (state.referenceFrequency === null) {
+      setText('referenceFrequency', 'غير محدد');
+      setText('frequencyDifference', '--');
+      setStatus('اضغط «تعيين المرجع»', 'balanced');
+      resetResponseVisuals();
       engine.silenceTone();
+      updateReferenceButton();
       return;
     }
-    engine.playAlertTone(true, diffValue, spanValue, false);
-  }
 
-  function syncControlsFromState(applyBandToEngine = true) {
-    if ($('tolSlider')) $('tolSlider').value = state.toleranceHz;
-    if ($('tolVisSlider')) $('tolVisSlider').value = state.toleranceHz;
-    if ($('tolValText')) $('tolValText').textContent = `${state.toleranceHz.toFixed(2)} Hz`;
-    if ($('tolVisText')) $('tolVisText').textContent = `${state.toleranceHz.toFixed(2)} Hz`;
+    const signedDiff = current - state.referenceFrequency;
+    const absoluteDiff = Math.abs(signedDiff);
+    const isBalanced = absoluteDiff <= state.toleranceHz;
+    const strength = updateIndicator(signedDiff, isBalanced);
 
-    if ($('spanSlider')) $('spanSlider').value = state.spanHz;
-    if ($('spanValText')) $('spanValText').textContent = `${Math.round(state.spanHz)} Hz`;
+    setText('referenceFrequency', state.referenceFrequency.toFixed(2) + ' Hz');
+    setText('frequencyDifference',
+      (signedDiff >= 0 ? '+' : '') + signedDiff.toFixed(2) + ' Hz');
 
-
-    if ($('soundToggle1')) $('soundToggle1').checked = state.soundEnabled;
-    if ($('soundToggle3')) $('soundToggle3').checked = state.soundEnabled;
-    if ($('vibToggle1')) $('vibToggle1').checked = state.vibrationEnabled;
-    if ($('vibToggle3')) $('vibToggle3').checked = state.vibrationEnabled;
-
-    if ($('trackTolSlider')) $('trackTolSlider').value = state.toleranceHz;
-    if ($('trackTolInput')) $('trackTolInput').value = state.toleranceHz.toFixed(2);
-    if ($('trackTolLabel')) $('trackTolLabel').textContent = `${state.toleranceHz.toFixed(2)} Hz`;
-
-    if ($('trackSpanSlider')) $('trackSpanSlider').value = state.spanHz;
-    if ($('trackSpanLabel')) $('trackSpanLabel').textContent = `${Math.round(state.spanHz)} Hz`;
-
-    if ($('bandEnabledInput')) $('bandEnabledInput').checked = state.band.enabled;
-    if ($('bandMinInput')) $('bandMinInput').value = state.band.minHz;
-    if ($('bandMaxInput')) $('bandMaxInput').value = state.band.maxHz;
-
-    if ($('btEnabledInput')) $('btEnabledInput').checked = state.bt.enabled;
-    if ($('btExternalSpeakerAlertInput')) $('btExternalSpeakerAlertInput').checked = state.bt.externalSpeakerDiffAlert;
-
-    updateBluetoothStatusUI();
-
-    if (typeof engine.setBluetoothConfig === 'function') engine.setBluetoothConfig(state.bt);
-    if (applyBandToEngine) engine.setBandConfig(state.band);
-    updateToleranceZoneVisual();
-  }
-
-  function setErrorMessage(msg) {
-    [$('errorBanner1'), $('errorBanner2'), $('errorBanner3')].forEach((b) => {
-      if (!b) return;
-      if (msg) {
-        b.textContent = msg;
-        b.classList.remove('hidden');
-      } else {
-        b.textContent = '';
-        b.classList.add('hidden');
-      }
-    });
-  }
-
-  function updateModeUI() {
-    const isClassic = state.mode === 'classic';
-    const isVisual = state.mode === 'visual';
-    const isTracking = state.mode === 'tracking';
-
-    if ($('systemTitle')) {
-      $('systemTitle').textContent = isClassic ? 'كاشف المعادن' : isVisual ? 'الكاشف المرئي' : 'التتبع الترددي';
-      $('systemTitle').classList.toggle('class-positive', isTracking);
-    }
-    if ($('liveBadge')) $('liveBadge').classList.toggle('hidden', !(isVisual && state.isRunning));
-
-    if ($('navSystem1')) $('navSystem1').classList.toggle('hidden', !isClassic);
-    if ($('controlsSystem1')) $('controlsSystem1').classList.remove('hidden');
-    if ($('navSystem2')) $('navSystem2').classList.toggle('hidden', !isVisual);
-    if ($('navSystem3')) $('navSystem3').classList.toggle('hidden', !isTracking);
-
-    if ($('hudTopClassic')) $('hudTopClassic').classList.toggle('hidden', !isClassic);
-    if ($('hudTopVisual')) $('hudTopVisual').classList.toggle('hidden', !isVisual);
-    if ($('hudTopTracking')) $('hudTopTracking').classList.toggle('hidden', !isTracking);
-
-    if ($('visualOverlay')) $('visualOverlay').classList.toggle('hidden', !isVisual);
-    if ($('trackingOverlay')) $('trackingOverlay').classList.toggle('hidden', !isTracking);
-
-    if ($('hudBottomClassic')) $('hudBottomClassic').classList.toggle('hidden', !isClassic);
-    if ($('hudBottomVisual')) $('hudBottomVisual').classList.toggle('hidden', !isVisual);
-    if ($('hudBottomTracking')) $('hudBottomTracking').classList.toggle('hidden', !isTracking);
-
-    if ($('toolsSystem1')) $('toolsSystem1').classList.toggle('hidden', !isClassic);
-    if ($('toolsSystem2')) $('toolsSystem2').classList.toggle('hidden', !isVisual);
-    if ($('toolsSystem3')) $('toolsSystem3').classList.toggle('hidden', !isTracking);
-
-    const label = state.isRunning ? 'إيقاف' : 'تشغيل';
-    [$('toggleClassicBtn'), $('toggleVisualBtn'), $('toggleTrackingBtn')].forEach((btn) => {
-      if (!btn) return;
-      btn.textContent = label;
-      btn.classList.toggle('is-running', state.isRunning);
-    });
-
-    if (!state.isRunning) {
-      if ($('zeroClassicBtn')) $('zeroClassicBtn').disabled = true;
-      if ($('zeroVisualBtn')) $('zeroVisualBtn').disabled = true;
-      if ($('zeroTrackingBtn')) $('zeroTrackingBtn').disabled = true;
-      if ($('cameraStatusText')) $('cameraStatusText').textContent = 'متوقفة';
-      if ($('cameraFallback')) $('cameraFallback').classList.remove('hidden');
-
-      if (isClassic) {
-        if ($('classicState')) $('classicState').textContent = 'متوقف';
-        if ($('classicClass')) {
-          $('classicClass').textContent = 'متوقف';
-          $('classicClass').className = 'class-tag';
-        }
-      } else if (isVisual) {
-        if ($('visClass')) {
-          $('visClass').textContent = 'متوقف';
-          $('visClass').className = 'class-tag';
-        }
-        if ($('lockBadge')) $('lockBadge').textContent = 'بحث';
-        if ($('visLockText')) $('visLockText').classList.add('hidden');
-        if ($('targetDomeGroup')) $('targetDomeGroup').setAttribute('opacity', '0');
-        resetVisualIndicators(true);
-      } else if (isTracking) {
-        if ($('trackClass')) {
-          $('trackClass').textContent = 'متوقف';
-          $('trackClass').className = 'class-tag';
-        }
-        if ($('jumpShape')) $('jumpShape').classList.add('hidden');
-      }
-    }
-  }
-
-  async function switchMode(newMode) {
-    if (newMode === state.mode) return;
-    stopSession();
-    state.mode = newMode;
-    state.lastValidFreq = null;
-            resetVisualIndicators(true);
-    updateModeUI();
-  }
-
-  async function startSession() {
-    if (state.isRunning) return;
-    setErrorMessage('');
-
-    if (typeof engine.setBluetoothConfig === 'function') engine.setBluetoothConfig(state.bt);
-
-    if (state.bt.enabled) {
-      const btCheck = await verifyBluetoothInputReady();
-      if (!btCheck.ok) {
-        state.isRunning = false;
-        updateModeUI();
-        setErrorMessage(btCheck.error);
-        return;
-      }
-      routeAlertToExternalSpeakerIfPossible();
+    if (isBalanced) {
+      setStatus('داخل نطاق السماحية', 'balanced');
+      engine.silenceTone();
+    } else if (signedDiff > 0) {
+      setStatus('التردد أعلى من المرجع', 'positive');
+      if (state.soundEnabled) engine.playAlertTone(true, signedDiff, 250, false);
+      else engine.silenceTone();
     } else {
-      state.bt.connected = false;
-      state.bt.status = 'disconnected';
-      updateBluetoothStatusUI();
+      setStatus('التردد أقل من المرجع', 'negative');
+      if (state.soundEnabled) engine.playAlertTone(true, signedDiff, 250, false);
+      else engine.silenceTone();
     }
 
-    state.isRunning = true;
-    state.lastValidFreq = null;
-            resetVisualIndicators(true);
-    updateModeUI();
-
-    recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
-    // Camera is opt-in and will not request permission when measurement starts.
-
-    await engine.start(
-      (analysis) => handleAudioAnalysis(analysis),
-      (errMsg) => {
-        if (state.bt.enabled && state.bt.preventInternalMicFallback) {
-          state.bt.connected = false;
-          state.bt.status = 'error';
-          updateBluetoothStatusUI();
-          stopSession();
-          setErrorMessage(errMsg || 'تعذر استقبال إشارة البلوتوث.');
-          return;
-        }
-        stopSession();
-        setErrorMessage(errMsg);
-      },
-      { bluetooth: { ...state.bt } }
-    );
-
-    if (state.bt.enabled && engine.isRunning) {
-      state.bt.connected = true;
-      state.bt.status = 'connected';
-      updateBluetoothStatusUI();
-    }
-
-    if (engine.sampleRate > 0) {
-      const nyq = (engine.sampleRate / 2).toFixed(0);
-      const windowMs = ((engine.windowSize / engine.sampleRate) * 1000).toFixed(0);
-      const minHz = Number(engine.effectiveMinHz || 0).toFixed(2);
-      const info = `SR: ${engine.sampleRate} | نافذة: ${windowMs} ms | أدنى تردد مضبوط: ${minHz} Hz`;
-      if ($('sampleRateInfo1')) $('sampleRateInfo1').textContent = info;
-      if ($('sampleRateInfo3')) $('sampleRateInfo3').textContent = info;
-    }
-  }
-
-  function stopSession() {
-    state.isRunning = false;
-    engine.stop();
-        stopCamera();
-    state.bt.connected = false;
-    state.bt.status = 'disconnected';
-    updateBluetoothStatusUI();
-    resetVisualIndicators(true);
-    updateModeUI();
-  }
-
-  async function startCamera() {
-    const videoEl = $('cameraVideo');
-    if ($('cameraFallback')) $('cameraFallback').classList.remove('hidden');
-    if ($('cameraStatusText')) $('cameraStatusText').textContent = 'جاري فتح الكاميرا...';
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      if ($('cameraStatusText')) $('cameraStatusText').textContent = 'الكاميرا غير متاحة (القياس الصوتي مستمر)';
-      return;
-    }
-
-    try {
-      cameraStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false
-      });
-      if (videoEl) {
-        videoEl.srcObject = cameraStream;
-        await videoEl.play().catch(() => {});
+    if (!isBalanced && state.vibrationEnabled) {
+      const now = performance.now();
+      if (now - lastVibrationAt >= 260 && typeof navigator.vibrate === 'function') {
+        lastVibrationAt = now;
+        try {
+          navigator.vibrate(Math.round(25 + (Math.min(100, absoluteDiff / 250 * 100) * 0.65)));
+        } catch (_) {}
       }
-      if ($('cameraFallback')) $('cameraFallback').classList.add('hidden');
-    } catch (_) {
-      if ($('cameraStatusText')) $('cameraStatusText').textContent = 'تعذر فتح الكاميرا — القياس الصوتي مستمر';
     }
-  }
 
-  function stopCamera() {
-    const videoEl = $('cameraVideo');
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((t) => t.stop());
-      cameraStream = null;
-    }
-    if (videoEl) videoEl.srcObject = null;
-    if ($('cameraFallback')) $('cameraFallback').classList.remove('hidden');
-    if ($('cameraStatusText')) $('cameraStatusText').textContent = 'متوقفة';
+    update3D(signedDiff, strength, isBalanced);
+    updateReferenceButton();
   }
 
   function handleAudioAnalysis(analysis) {
-    if (!state.isRunning) return;
-
-    const rawFreq = analysis &&
-      analysis.hasSignal &&
-      typeof analysis.frequency === 'number' &&
-      Number.isFinite(analysis.frequency)
-        ? analysis.frequency
-        : null;
-
-    if (rawFreq === null) {
-      // An invalid frame must never be displayed as a live measurement.
-      state.lastValidFreq = null;
-        
-      if ($('classicFreq')) $('classicFreq').textContent = '--';
-      if ($('classicReference')) $('classicReference').textContent =
-        state.referenceFreq === null ? '--' : `${state.referenceFreq.toFixed(2)} Hz`;
-      if ($('classicDiff')) $('classicDiff').textContent = '--';
-      if ($('classicState')) $('classicState').textContent =
-        analysis && analysis.reason === 'reacquiring'
-          ? 'التحقق من التردد الجديد'
-          : 'لا توجد إشارة صالحة';
-      if ($('classicClass')) {
-        $('classicClass').textContent = state.referenceFreq === null ? 'حدد المرجع' : 'بانتظار الإشارة';
-        $('classicClass').className = 'class-tag';
-      }
-      updateClassicBar(0);
-
-      if ($('visCurrentFreq')) $('visCurrentFreq').textContent = '--';
-      if ($('visReferenceFreq')) $('visReferenceFreq').textContent =
-        state.referenceFreq === null ? '--' : `${state.referenceFreq.toFixed(2)} Hz`;
-      if ($('visDiff')) $('visDiff').textContent = '--';
-      if ($('visStrength')) $('visStrength').textContent = '0%';
-      if ($('visClass')) {
-        $('visClass').textContent = 'لا توجد إشارة صالحة';
-        $('visClass').className = 'class-tag';
-      }
-      if ($('lockBadge')) $('lockBadge').textContent = 'بحث';
-      if ($('visLockText')) $('visLockText').classList.add('hidden');
-      if ($('targetDomeGroup')) $('targetDomeGroup').setAttribute('opacity', '0');
-      resetVisualIndicators(false);
-
-      if ($('trackFreq')) $('trackFreq').textContent = '--';
-      if ($('trackReferenceFreq')) $('trackReferenceFreq').textContent =
-        state.referenceFreq === null ? '--' : `${state.referenceFreq.toFixed(2)} Hz`;
-      if ($('trackDiff')) $('trackDiff').textContent = '--';
-      if ($('trackClass')) {
-        $('trackClass').textContent = 'لا توجد إشارة صالحة';
-        $('trackClass').className = 'class-tag';
-      }
-      updateTrackingBar(0);
-
-      engine.silenceTone();
-      if (typeof updateReferenceButtons === 'function') updateReferenceButtons();
-      return;
-    }
-
-    state.lastValidFreq = rawFreq;
-    
-    if ($('classicFreq')) $('classicFreq').textContent = `${rawFreq.toFixed(2)} Hz`;
-    if ($('visCurrentFreq')) $('visCurrentFreq').textContent = `${rawFreq.toFixed(2)} Hz`;
-    if ($('trackFreq')) $('trackFreq').textContent = `${rawFreq.toFixed(2)} Hz`;
-
-    if (state.referenceFreq === null) {
-      // The reference is always user-selected; never auto-zero on the first frame.
-      if ($('classicReference')) $('classicReference').textContent = '--';
-      if ($('visReferenceFreq')) $('visReferenceFreq').textContent = '--';
-      if ($('trackReferenceFreq')) $('trackReferenceFreq').textContent = '--';
-      if ($('classicDiff')) $('classicDiff').textContent = '--';
-      if ($('visDiff')) $('visDiff').textContent = '--';
-      if ($('trackDiff')) $('trackDiff').textContent = '--';
-      if ($('classicState')) $('classicState').textContent = 'اضغط تعيين المرجع';
-      if ($('classicClass')) {
-        $('classicClass').textContent = 'بانتظار المرجع';
-        $('classicClass').className = 'class-tag';
-      }
-      if ($('visClass')) {
-        $('visClass').textContent = 'بانتظار المرجع';
-        $('visClass').className = 'class-tag';
-      }
-      if ($('trackClass')) {
-        $('trackClass').textContent = 'بانتظار المرجع';
-        $('trackClass').className = 'class-tag';
-      }
-      if ($('visStrength')) $('visStrength').textContent = '0%';
-      updateClassicBar(0);
-      updateTrackingBar(0);
-      resetVisualIndicators(false);
-      engine.silenceTone();
-      updateReferenceButtons();
-      return;
-    }
-
-    const signedDiff = rawFreq - state.referenceFreq;
-    const absDiff = Math.abs(signedDiff);
-    const isBalanced = absDiff <= state.toleranceHz;
-    const visualSensitivity = clamp(state.spanHz / 250, 0, 1);
-    const visualDiff = signedDiff * visualSensitivity;
-    const visualAbsDiff = Math.abs(visualDiff);
-    const strengthPct = clamp((visualAbsDiff / 250) * 100, 0, 100);
-
-    // Smoothing is presentation-only; the reported frequency and signed difference remain raw.
-    const toneType = isBalanced ? 'neutral' : signedDiff > 0 ? 'positive' : 'negative';
-    const classLabel = isBalanced ? 'داخل السماحية'
-      : signedDiff > 0 ? 'ارتفاع عن المرجع' : 'انخفاض عن المرجع';
-    const classCss = isBalanced ? 'class-balanced'
-      : signedDiff > 0 ? 'class-positive' : 'class-negative';
-
-    const refText = `${state.referenceFreq.toFixed(2)} Hz`;
-    const diffText = `${signedDiff >= 0 ? '+' : ''}${signedDiff.toFixed(2)} Hz`;
-
-    if ($('classicReference')) $('classicReference').textContent = refText;
-    if ($('visReferenceFreq')) $('visReferenceFreq').textContent = refText;
-    if ($('trackReferenceFreq')) $('trackReferenceFreq').textContent = refText;
-
-    if ($('classicDiff')) $('classicDiff').textContent = diffText;
-    if ($('visDiff')) $('visDiff').textContent = diffText;
-    if ($('trackDiff')) $('trackDiff').textContent = diffText;
-
-    if ($('classicState')) $('classicState').textContent = isBalanced
-      ? 'داخل نطاق السماحية'
-      : signedDiff > 0 ? 'التردد أعلى من المرجع' : 'التردد أقل من المرجع';
-
-    [['classicClass'], ['visClass'], ['trackClass']].forEach(([id]) => {
-      const el = $(id);
-      if (!el) return;
-      el.textContent = classLabel;
-      el.className = `class-tag ${classCss}`;
-    });
-
-    if ($('visStrength')) $('visStrength').textContent = `${Math.round(strengthPct)}%`;
-    if ($('visDepth')) $('visDepth').textContent = '--';
-
-    // Every display mode uses the same reference comparison and the same raw measurement.
-    updateClassicBar(visualDiff);
-    updateTrackingBar(visualDiff);
-
-    const isLocked = !isBalanced;
-    if ($('lockBadge')) $('lockBadge').textContent = isLocked ? 'استجابة' : 'محايد';
-    if ($('visLockText')) $('visLockText').classList.toggle('hidden', !isLocked);
-
-    const domeGroup = $('targetDomeGroup');
-    if (domeGroup) domeGroup.setAttribute('opacity', isLocked ? '0.92' : '0.28');
-    const strokeColor = toneType === 'positive' ? '#22c55e'
-      : toneType === 'negative' ? '#eab308' : '#38bdf8';
-    if ($('domeShell')) $('domeShell').setAttribute('stroke', strokeColor);
-    if ($('domeRing')) $('domeRing').setAttribute('stroke', strokeColor);
-    updateVisualExtraIndicators(visualAbsDiff, isLocked, toneType, strengthPct);
-
-    emitAlertToneWithBtRules(state.soundEnabled, signedDiff, 250, isBalanced);
-    triggerVibrationIfNeeded(!isBalanced, clamp((absDiff / 250) * 100, 0, 100));
-    updateReferenceButtons();
+    renderAnalysis(analysis);
   }
 
-  function updateClassicBar(diffValue) {
-    const bar = $('classicDiffBar');
-    if (!bar) return;
-    const ratio = clamp(diffValue / 250, -1, 1);
-    const pct = Math.abs(ratio) * 50;
-    bar.style.width = `${pct.toFixed(1)}%`;
-    bar.style.left = ratio >= 0 ? '50%' : `${(50 - pct).toFixed(1)}%`;
-    bar.style.background = ratio >= 0 ? '#22c55e' : '#eab308';
-  }
-
-  function updateTrackingBar(diffValue) {
-    const bar = $('trackDiffBar');
-    if (!bar) return;
-    const ratio = clamp(diffValue / 250, -1, 1);
-    const pct = Math.abs(ratio) * 50;
-    bar.style.width = `${pct.toFixed(1)}%`;
-    bar.style.left = ratio >= 0 ? '50%' : `${(50 - pct).toFixed(1)}%`;
-    bar.style.background = ratio >= 0 ? '#22c55e' : '#eab308';
-  }
-
-  function updateToleranceZoneVisual() {
-    const zone = $('tolZoneRect');
-    if (!zone) return;
-    const ratio = state.toleranceHz === 0
-      ? 0
-      : clamp(state.toleranceHz / 250, 0, 0.9);
-    const width = ratio * 100;
-    zone.setAttribute('width', width.toFixed(1));
-    zone.setAttribute('x', ((100 - width) / 2).toFixed(1));
-  }
-
-  function estimateDepthLabel(absDiff, span) {
-    const ratio = absDiff / Math.max(1, span);
-    if (ratio < 0.25) return 'سطحي جداً';
-    if (ratio < 0.6) return 'متوسط';
-    return 'عميق / قوي';
-  }
-
-  function triggerVibrationIfNeeded(active, strengthPct) {
-    if (!state.vibrationEnabled || !active || typeof navigator.vibrate !== 'function') return;
-    const now = performance.now();
-    if (now - lastVibTs < 260) return;
-    lastVibTs = now;
-    const pulseMs = Math.round(25 + (clamp(strengthPct, 0, 100) / 100) * 65);
-    try { navigator.vibrate(pulseMs); } catch (_) {}
-  }
-
-  function updateReferenceButtons() {
-    const disabled = !state.isRunning || state.lastValidFreq === null;
-    ['zeroClassicBtn', 'zeroVisualBtn', 'zeroTrackingBtn'].forEach((id) => {
-      if ($(id)) $(id).disabled = disabled;
+  function setReference() {
+    if (!state.isRunning || state.currentFrequency === null) return;
+    state.referenceFrequency = state.currentFrequency;
+    renderAnalysis({
+      hasSignal: true,
+      frequency: state.currentFrequency,
+      reason: 'ok',
+      rms: state.lastAnalysis ? state.lastAnalysis.rms : 0,
+      windowDurationMs: state.lastAnalysis ? state.lastAnalysis.windowDurationMs : 0
     });
   }
 
-  function zeroReference() {
-    if (state.lastValidFreq === null) return;
-    state.referenceFreq = state.lastValidFreq;
-    resetVisualIndicators(false);
-    handleAudioAnalysis({ hasSignal: true, frequency: state.lastValidFreq, reason: 'ok' });
+  function updateSourceDetails() {
+    if (engine.sampleRate > 0) {
+      const windowMs = (engine.windowSize / engine.sampleRate) * 1000;
+      const minHz = Number(engine.effectiveMinHz || 0);
+      const maxHz = Number(engine.effectiveMaxHz || 0);
+      const resolution = engine.sampleRate / engine.windowSize;
+      setText('sampleRateInfo',
+        'SR: ' + engine.sampleRate + ' Hz · نافذة: ' + windowMs.toFixed(0) +
+        ' ms · دقة الخانات: ' + resolution.toFixed(3) + ' Hz · النطاق الفعلي: ' +
+        minHz.toFixed(2) + '–' + maxHz.toFixed(0) + ' Hz');
+    }
+
+    if (engine.mediaStream) {
+      const track = engine.mediaStream.getAudioTracks()[0];
+      if (track && track.label) {
+        setText('audioInputStatus', 'مدخل الصوت المستخدم: ' + track.label);
+      } else {
+        setText('audioInputStatus', 'تم تشغيل مدخل الصوت');
+      }
+    }
   }
 
-  function recordStatEvent(eventType, payload = {}) {
+  async function acquireWakeLock() {
+    if (!('wakeLock' in navigator) || wakeLock) return;
     try {
-      const seenRaw = localStorage.getItem(SEEN_EVENTS_KEY);
-      const seen = seenRaw ? JSON.parse(seenRaw) : [];
-      const eventId = `${eventType}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (_) {}
+  }
+
+  async function releaseWakeLock() {
+    if (!wakeLock) return;
+    try { await wakeLock.release(); } catch (_) {}
+    wakeLock = null;
+  }
+
+  async function startAnalysis() {
+    if (state.isRunning) return;
+    setStatus('طلب إذن مدخل الصوت...', 'balanced');
+    setText('signalQualityNote', 'جاري تهيئة محرك التحليل');
+
+    engine.setBluetoothConfig({
+      enabled: state.bluetooth.enabled,
+      preventInternalMicFallback: state.bluetooth.preventInternalMicFallback,
+      externalSpeakerDiffAlert: state.bluetooth.externalSpeakerAlert
+    });
+    engine.setBandConfig(state.band);
+
+    state.isRunning = true;
+    state.currentFrequency = null;
+    state.lastAnalysis = null;
+    resetResponseVisuals();
+    updateReferenceButton();
+    $('toggleMeasureBtn').textContent = 'إيقاف التحليل';
+    $('toggleMeasureBtn').classList.add('is-running');
+    await acquireWakeLock();
+
+    recordStatEvent('measure_start', {
+      cameraMode: state.cameraMode,
+      bluetoothEnabled: state.bluetooth.enabled
+    });
+
+    await engine.start(
+      handleAudioAnalysis,
+      (message) => {
+        stopAnalysis();
+        setStatus('تعذر تشغيل مدخل الصوت', 'error');
+        setText('signalQualityNote', message || 'تحقق من صلاحيات الميكروفون ومدخل الصوت');
+        setText('audioInputStatus', message || 'فشل الوصول إلى مدخل الصوت');
+      },
+      {
+        bluetooth: {
+          enabled: state.bluetooth.enabled,
+          preventInternalMicFallback: state.bluetooth.preventInternalMicFallback,
+          externalSpeakerDiffAlert: state.bluetooth.externalSpeakerAlert
+        },
+        deviceId: state.selectedInputId
+      }
+    );
+
+    if (!engine.isRunning) return;
+    setStatus('جاري تحليل الإشارة', 'balanced');
+    setText('signalQualityNote', 'لا توجد قراءة حتى يلتقط المحرك إشارة صالحة');
+    updateSourceDetails();
+  }
+
+  function stopAnalysis() {
+    state.isRunning = false;
+    state.currentFrequency = null;
+    state.lastAnalysis = null;
+    engine.stop();
+    engine.silenceTone();
+    setText('currentFrequency', '--');
+    setText('frequencyDifference', '--');
+    setText('referenceFrequency',
+      state.referenceFrequency === null
+        ? 'غير محدد'
+        : state.referenceFrequency.toFixed(2) + ' Hz');
+    setText('signalQualityNote', 'التحليل متوقف');
+    setStatus('التحليل متوقف', '');
+    resetResponseVisuals();
+    if ($('toggleMeasureBtn')) {
+      $('toggleMeasureBtn').textContent = 'بدء التحليل';
+      $('toggleMeasureBtn').classList.remove('is-running');
+    }
+    updateReferenceButton();
+    releaseWakeLock();
+  }
+
+  async function restartAnalysis() {
+    if (!state.isRunning) return;
+    stopAnalysis();
+    await startAnalysis();
+  }
+
+  async function refreshAudioInputs() {
+    const select = $('audioInputSelect');
+    if (!select || !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+      setText('audioInputStatus', 'المتصفح لا يتيح تعداد مداخل الصوت');
+      return;
+    }
+
+    const previous = state.selectedInputId || select.value;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((device) => device.kind === 'audioinput');
+      select.replaceChildren();
+
+      const defaultOption = document.createElement('option');
+      defaultOption.value = '';
+      defaultOption.textContent = 'المدخل الافتراضي';
+      select.appendChild(defaultOption);
+
+      inputs.forEach((device, index) => {
+        const option = document.createElement('option');
+        option.value = device.deviceId;
+        option.textContent = device.label || ('مدخل صوت ' + (index + 1));
+        select.appendChild(option);
+      });
+
+      if (previous && inputs.some((device) => device.deviceId === previous)) {
+        select.value = previous;
+        state.selectedInputId = previous;
+      } else {
+        select.value = '';
+        state.selectedInputId = '';
+      }
+
+      setText('audioInputStatus',
+        inputs.length
+          ? 'تم العثور على ' + inputs.length + ' مدخل صوت. ظهور المدخل لا يثبت وحده وصول إشارة الكاشف.'
+          : 'لم يظهر أي مدخل صوت؛ امنح إذن الميكروفون ثم حدّث القائمة.');
+    } catch (_) {
+      setText('audioInputStatus', 'تعذر تعداد مداخل الصوت في المتصفح');
+    }
+  }
+
+  async function startCamera() {
+    if (cameraStream || cameraStartPromise || state.cameraMode === 'off') return cameraStartPromise;
+    if (!navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      setCameraError('هذا المتصفح لا يتيح الوصول إلى الكاميرا.');
+      return;
+    }
+
+    setCameraError('');
+    setText('cameraMessage', 'جاري فتح الكاميرا...');
+    cameraStartPromise = (async () => {
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+        const video = $('cameraVideo');
+        video.srcObject = cameraStream;
+        await video.play().catch(() => {});
+        setText('cameraMessage', 'الكاميرا تعمل');
+      } catch (error) {
+        const name = error && error.name ? error.name : '';
+        setCameraError(name === 'NotAllowedError'
+          ? 'لم يتم منح إذن الكاميرا. التحليل الصوتي لا يتأثر.'
+          : 'تعذر تشغيل الكاميرا. التحليل الصوتي لا يتأثر.');
+        setText('cameraMessage', 'عرض الكاميرا غير متاح');
+      } finally {
+        cameraStartPromise = null;
+      }
+    })();
+    return cameraStartPromise;
+  }
+
+  function setCameraError(message) {
+    const error = $('cameraError');
+    if (!error) return;
+    error.textContent = message || '';
+    error.classList.toggle('hidden', !message);
+  }
+
+  function stopCamera() {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      cameraStream = null;
+    }
+    const video = $('cameraVideo');
+    if (video) video.srcObject = null;
+    setText('cameraMessage', 'الكاميرا متوقفة');
+  }
+
+  function destroy3D() {
+    if (renderer3D) {
+      renderer3D.destroy();
+      renderer3D = null;
+    }
+  }
+
+  function init3D() {
+    if (renderer3D || state.cameraMode !== '3d') return;
+    try {
+      if (!window.Detector3D || typeof window.Detector3D.create !== 'function') {
+        throw new Error('3D renderer unavailable');
+      }
+      renderer3D = window.Detector3D.create($('detector3dCanvas'));
+      if (state.currentFrequency !== null && state.referenceFrequency !== null) {
+        const diff = state.currentFrequency - state.referenceFrequency;
+        const balanced = Math.abs(diff) <= state.toleranceHz;
+        const strength = clamp((Math.abs(diff) * (state.sensitivityHz / 250) / 250) * 100, 0, 100);
+        renderer3D.setResponse(diff, strength, balanced);
+      } else {
+        renderer3D.setResponse(0, 0, true);
+      }
+    } catch (_) {
+      setCameraError('تعذر تشغيل المجسم ثلاثي الأبعاد على هذا الجهاز. يستمر تحليل التردد.');
+    }
+  }
+
+  async function setCameraMode(mode) {
+    if (!['off', 'camera', '3d'].includes(mode) || mode === state.cameraMode) return;
+    state.cameraMode = mode;
+    saveSettings();
+
+    const stage = $('cameraStage');
+    stage.classList.remove('mode-off', 'mode-camera', 'mode-3d');
+    stage.classList.add(mode === 'off' ? 'mode-off' : mode === 'camera' ? 'mode-camera' : 'mode-3d');
+
+    $('cameraVideo').classList.toggle('hidden', mode === 'off');
+    $('detector3dCanvas').classList.toggle('hidden', mode !== '3d');
+    updateCameraModeButtons();
+
+    if (mode === 'off') {
+      stopCamera();
+      destroy3D();
+      setCameraError('');
+      return;
+    }
+
+    await startCamera();
+    if (mode === '3d') init3D();
+    else destroy3D();
+  }
+
+  function recordStatEvent(type, meta = {}) {
+    try {
+      const pending = JSON.parse(localStorage.getItem(PENDING_STATS_KEY) || '[]');
+      const seen = JSON.parse(localStorage.getItem(SEEN_EVENTS_KEY) || '[]');
+      const eventId = type + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
       if (seen.includes(eventId)) return;
       seen.push(eventId);
-      localStorage.setItem(SEEN_EVENTS_KEY, JSON.stringify(seen.slice(-200)));
-
-      const pendingRaw = localStorage.getItem(PENDING_STATS_KEY);
-      const pending = pendingRaw ? JSON.parse(pendingRaw) : [];
-      pending.push({ id: eventId, type: eventType, payload, ts: Date.now() });
-      localStorage.setItem(PENDING_STATS_KEY, JSON.stringify(pending.slice(-100)));
-
-      if (navigator.onLine && typeof fetch === 'function') flushPendingStats();
+      localStorage.setItem(SEEN_EVENTS_KEY, JSON.stringify(seen.slice(-250)));
+      pending.push({ id: eventId, type, meta, ts: Date.now() });
+      localStorage.setItem(PENDING_STATS_KEY, JSON.stringify(pending.slice(-200)));
+      if (navigator.onLine) flushPendingStats();
     } catch (_) {}
   }
 
   async function flushPendingStats() {
     try {
-      const pendingRaw = localStorage.getItem(PENDING_STATS_KEY);
-      const pending = pendingRaw ? JSON.parse(pendingRaw) : [];
+      const pending = JSON.parse(localStorage.getItem(PENDING_STATS_KEY) || '[]');
       if (!pending.length) return;
-      const res = await fetch('/api/stats', {
+      const response = await fetch('/api/stats', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ events: pending })
       });
-      if (res.ok) localStorage.removeItem(PENDING_STATS_KEY);
+      if (response.ok) localStorage.removeItem(PENDING_STATS_KEY);
     } catch (_) {}
   }
 
   async function loadAnnouncement() {
     const banner = $('announcementBanner');
-    if (!banner) return;
+    const content = $('announcementContent');
+    if (!banner || !content || !navigator.onLine) return;
     try {
-      const res = await fetch('/api/announcement', { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!data || !data.active || !data.text) {
+      const response = await fetch('/api/announcement', { cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!data || !(data.enabled ?? data.active)) {
         banner.classList.add('hidden');
         return;
       }
-      const dismissedId = localStorage.getItem(DISMISSED_MSG_KEY);
-      if (data.id && dismissedId === String(data.id)) {
+
+      const id = String(data.id || '');
+      const dismissed = localStorage.getItem(DISMISSED_MESSAGE_KEY);
+      if (id && dismissed === id) {
         banner.classList.add('hidden');
         return;
       }
-      banner.textContent = data.text;
+
+      content.replaceChildren();
+      if (data.text) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = String(data.text);
+        content.appendChild(paragraph);
+      }
+      if (data.imageUrl) {
+        const image = document.createElement('img');
+        image.src = String(data.imageUrl);
+        image.alt = 'صورة من إدارة التطبيق';
+        image.loading = 'lazy';
+        content.appendChild(image);
+      }
+      if (data.url) {
+        const link = document.createElement('a');
+        link.href = String(data.url);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'فتح الرابط';
+        content.appendChild(link);
+      }
+      if (!content.childNodes.length) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      banner.dataset.messageId = id;
       banner.classList.remove('hidden');
-    } catch (_) {}
+    } catch (_) {
+      // Announcement delivery is optional; it must not block measurement.
+    }
+  }
+
+  function registerPwa() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
   function bindEvents() {
-    $('tabClassic')?.addEventListener('click', () => switchMode('classic'));
-    $('tabVisual')?.addEventListener('click', () => switchMode('visual'));
-    $('tabTracking')?.addEventListener('click', () => switchMode('tracking'));
+    $('cameraOffBtn').addEventListener('click', () => setCameraMode('off'));
+    $('cameraBtn').addEventListener('click', () => setCameraMode('camera'));
+    $('camera3dBtn').addEventListener('click', () => setCameraMode('3d'));
 
-    const toggleRun = () => (state.isRunning ? stopSession() : startSession());
-    $('toggleClassicBtn')?.addEventListener('click', toggleRun);
-    $('toggleVisualBtn')?.addEventListener('click', toggleRun);
-    $('toggleTrackingBtn')?.addEventListener('click', toggleRun);
+    $('toggleMeasureBtn').addEventListener('click', () => {
+      if (state.isRunning) stopAnalysis();
+      else startAnalysis();
+    });
+    $('setReferenceBtn').addEventListener('click', setReference);
 
-    $('zeroClassicBtn')?.addEventListener('click', zeroReference);
-    $('zeroVisualBtn')?.addEventListener('click', zeroReference);
-    $('zeroTrackingBtn')?.addEventListener('click', zeroReference);
-
-    const syncTol = (val) => {
-      state.toleranceHz = clamp(Number(val) || 0, 0, 250);
-      syncControlsFromState(false);
+    $('toleranceSlider').addEventListener('input', (event) => {
+      state.toleranceHz = clamp(Number(event.target.value) || 0, 0, 250);
+      setText('toleranceValue', state.toleranceHz.toFixed(2) + ' Hz');
       saveSettings();
-    };
-    $('tolSlider')?.addEventListener('input', (e) => syncTol(e.target.value));
-    $('tolVisSlider')?.addEventListener('input', (e) => syncTol(e.target.value));
-
-    $('spanSlider')?.addEventListener('input', (e) => {
-      state.spanHz = clamp(Number(e.target.value) || 0, 0, 250);
-      syncControlsFromState(false);
-      saveSettings();
+      if (state.lastAnalysis) renderAnalysis(state.lastAnalysis);
     });
 
-    const syncSound = (checked) => {
-      state.soundEnabled = Boolean(checked);
+    $('sensitivitySlider').addEventListener('input', (event) => {
+      state.sensitivityHz = clamp(Number(event.target.value) || 0, 0, 250);
+      setText('sensitivityValue', Math.round(state.sensitivityHz) + ' Hz');
+      saveSettings();
+      if (state.lastAnalysis) renderAnalysis(state.lastAnalysis);
+      else resetResponseVisuals();
+    });
+
+    $('soundEnabled').addEventListener('change', (event) => {
+      state.soundEnabled = Boolean(event.target.checked);
       if (!state.soundEnabled) engine.silenceTone();
-      syncControlsFromState(false);
-      saveSettings();
-    };
-    $('soundToggle1')?.addEventListener('change', (e) => syncSound(e.target.checked));
-    $('soundToggle3')?.addEventListener('change', (e) => syncSound(e.target.checked));
-
-    const syncVib = (checked) => {
-      state.vibrationEnabled = Boolean(checked);
-      syncControlsFromState(false);
-      saveSettings();
-    };
-    $('vibToggle1')?.addEventListener('change', (e) => syncVib(e.target.checked));
-    $('vibToggle3')?.addEventListener('change', (e) => syncVib(e.target.checked));
-
-    $('trackTolSlider')?.addEventListener('input', (e) => {
-      state.toleranceHz = clamp(Number(e.target.value) || 0, 0, 250);
-      syncControlsFromState(false);
       saveSettings();
     });
-    $('trackTolInput')?.addEventListener('change', (e) => {
-      state.toleranceHz = clamp(Number(e.target.value) || 0, 0, 250);
-      syncControlsFromState(false);
-      saveSettings();
-    });
-    $('trackSpanSlider')?.addEventListener('input', (e) => {
-      state.spanHz = clamp(Number(e.target.value) || 0, 0, 250);
-      syncControlsFromState(false);
+    $('vibrationEnabled').addEventListener('change', (event) => {
+      state.vibrationEnabled = Boolean(event.target.checked);
       saveSettings();
     });
 
-    $('applyBandBtn')?.addEventListener('click', () => {
-      const minHz = Math.max(0.1, Number($('bandMinInput')?.value) || 14500);
-      const maxHz = Math.max(minHz + 0.1, Number($('bandMaxInput')?.value) || 15000);
-      state.band = { enabled: Boolean($('bandEnabledInput')?.checked), minHz, maxHz };
+    $('applyBand').addEventListener('click', () => {
+      const minHz = Number($('bandMinHz').value);
+      const maxHz = Number($('bandMaxHz').value);
+      if (!Number.isFinite(minHz) || !Number.isFinite(maxHz) ||
+          minHz < 0.1 || maxHz > 24000 || minHz >= maxHz) {
+        setText('audioInputStatus', 'النطاق غير صالح. يجب أن يكون الحد الأدنى أقل من الحد الأعلى.');
+        return;
+      }
+      state.band = {
+        enabled: Boolean($('bandEnabled').checked),
+        minHz,
+        maxHz
+      };
       engine.setBandConfig(state.band);
+      state.currentFrequency = null;
+      state.lastAnalysis = null;
+      setText('currentFrequency', '--');
+      setText('frequencyDifference', '--');
+      setStatus('تم تطبيق النطاق؛ انتظر تجميع عينة جديدة', 'balanced');
+      setText('audioInputStatus', 'تم تطبيق نطاق ' + minHz + '–' + maxHz + ' Hz');
+      resetResponseVisuals();
       saveSettings();
     });
 
-    $('btEnabledInput')?.addEventListener('change', (e) => {
-      state.bt.enabled = Boolean(e.target.checked);
-      updateBluetoothStatusUI();
+    $('bluetoothEnabled').addEventListener('change', async (event) => {
+      state.bluetooth.enabled = Boolean(event.target.checked);
       saveSettings();
+      setText('bluetoothStatus', state.bluetooth.enabled
+        ? 'سيتم البحث عن مدخل Bluetooth عند بدء التحليل'
+        : 'Bluetooth غير مفعّل');
+      if (state.isRunning) await restartAnalysis();
     });
-    $('btExternalSpeakerAlertInput')?.addEventListener('change', (e) => {
-      state.bt.externalSpeakerDiffAlert = Boolean(e.target.checked);
+
+    $('externalSpeakerAlert').addEventListener('change', (event) => {
+      state.bluetooth.externalSpeakerAlert = Boolean(event.target.checked);
+      engine.setBluetoothConfig({
+        enabled: state.bluetooth.enabled,
+        preventInternalMicFallback: true,
+        externalSpeakerDiffAlert: state.bluetooth.externalSpeakerAlert
+      });
       saveSettings();
     });
 
-    const ytLink = $('youtubeChannelLink');
-    if (ytLink) ytLink.href = YT_URL;
+    $('refreshAudioInputs').addEventListener('click', refreshAudioInputs);
+    $('audioInputSelect').addEventListener('change', async (event) => {
+      state.selectedInputId = event.target.value || '';
+      saveSettings();
+      if (state.isRunning) await restartAnalysis();
+    });
+
+    $('announcementClose').addEventListener('click', () => {
+      const banner = $('announcementBanner');
+      const id = banner && banner.dataset.messageId;
+      if (id) localStorage.setItem(DISMISSED_MESSAGE_KEY, id);
+      if (banner) banner.classList.add('hidden');
+    });
 
     window.addEventListener('online', () => {
       flushPendingStats();
       loadAnnouncement();
     });
+    window.addEventListener('appinstalled', () => recordStatEvent('app_installed'));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        loadAnnouncement();
+        flushPendingStats();
+      }
+    });
   }
 
-  function init() {
+  async function init() {
     loadSettings();
-    syncControlsFromState(true);
+    syncSettingsUI();
+
+    engine.setBandConfig(state.band);
+    engine.setBluetoothConfig({
+      enabled: state.bluetooth.enabled,
+      preventInternalMicFallback: true,
+      externalSpeakerDiffAlert: state.bluetooth.externalSpeakerAlert
+    });
+
     bindEvents();
-    updateModeUI();
+    await setCameraMode(state.cameraMode);
+    await refreshAudioInputs();
+
+    setText('referenceFrequency', 'غير محدد');
+    setText('currentFrequency', '--');
+    setText('frequencyDifference', '--');
+    setStatus('التحليل متوقف', '');
+    setText('signalQualityNote', 'اضغط بدء التحليل لاستقبال إشارة الجهاز الخارجي');
+    updateReferenceButton();
+
+    recordStatEvent('app_open');
+    registerPwa();
     loadAnnouncement();
     flushPendingStats();
   }
