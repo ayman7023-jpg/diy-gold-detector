@@ -10,7 +10,7 @@ const ADMIN_EMAIL = 'ayman7023@gmail.com';
 const ADMIN_PASSWORD_HASH_KEY = 'admin_passcode_hash_v1';
 const ADMIN_PASSWORD_ENABLED_KEY = 'admin_password_enabled_v1';
 const ADMIN_SEEN_STATS_KEY = 'stats_seen_ids_v2';
-const PUBLIC_STAT_TYPES = new Set(['app_open', 'app_installed', 'measure_start', 'youtube_click']);
+const PUBLIC_STAT_TYPES = new Set(['app_open', 'app_installed', 'measure_start']);
 
 function getAdminEmail(request, body = {}) {
   return String(request.headers.get('X-Admin-Email') || body.email || '').trim().toLowerCase();
@@ -100,7 +100,6 @@ function defaultStats() {
     app_open: 0,
     app_installed: 0,
     measure_start: 0,
-    youtube_click: 0,
     by_mode: { off: 0, camera: 0, '3d': 0 }
   };
 }
@@ -308,7 +307,6 @@ async function handleStats(request, env) {
           app_open: Number(saved.app_open) || 0,
           app_installed: Number(saved.app_installed) || 0,
           measure_start: Number(saved.measure_start) || 0,
-          youtube_click: Number(saved.youtube_click) || 0,
           by_mode: {
             off: Number(saved.by_mode && saved.by_mode.off) || 0,
             camera: Number(saved.by_mode && saved.by_mode.camera) || 0,
@@ -337,6 +335,7 @@ async function handleStats(request, env) {
     } catch (_) {}
   }
 
+  delete stats.youtube_click;
   const rawSeen = await kv.get(ADMIN_SEEN_STATS_KEY);
   let seen = [];
   if (rawSeen) {
@@ -473,8 +472,17 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (url.pathname === '/admin' || url.pathname === '/admin/' ||
-        url.pathname === '/owner-stats' || url.pathname === '/owner-stats/') {
+    if (url.pathname === '/admin/' || url.pathname === '/owner-stats/') {
+      url.pathname = url.pathname.slice(0, -1);
+      return Response.redirect(url.toString(), 308);
+    }
+
+    // Keep the management page available only through its non-file route.
+    if (url.pathname === '/admin.html') {
+      return new Response('Not Found', { status: 404 });
+    }
+
+    if (url.pathname === '/admin' || url.pathname === '/owner-stats') {
       if (request.method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
       url.pathname = '/admin.html';
       return env && env.ASSETS
