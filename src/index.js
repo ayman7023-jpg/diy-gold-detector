@@ -49,6 +49,15 @@ async function getAdminPasswordConfig(env) {
       await kv.put(ADMIN_PASSWORD_HASH_KEY, hash);
     }
   }
+
+  // Remove obsolete plaintext values after a hash is safely present.
+  if (hash && typeof kv.delete === 'function') {
+    await Promise.all([
+      kv.delete('admin_passcode'),
+      kv.delete('admin_passcode_v1')
+    ]);
+  }
+
   const enabledValue = await kv.get(ADMIN_PASSWORD_ENABLED_KEY);
   return {
     enabled: enabledValue === 'true',
