@@ -107,8 +107,25 @@ test('supports sub-1 Hz analysis with a longer adaptive window', () => {
   const engine = makeEngine(0.5, 5);
   assert.ok(engine.windowSize >= 131072);
 
-  const result = engine.analyzeSamples(makeTone(engine, 0.9));
-  assert.equal(result.hasSignal, true, JSON.stringify(result));
-  assert.ok(Math.abs(result.frequency - 0.9) < 0.12,
-    'expected ' + result.frequency + ' Hz to be within 0.12 Hz of 0.9 Hz');
+  for (const target of [0.6, 0.9]) {
+    const result = engine.analyzeSamples(makeTone(engine, target));
+    assert.equal(result.hasSignal, true, JSON.stringify(result));
+    assert.ok(Math.abs(result.frequency - target) < 0.12,
+      'expected ' + result.frequency + ' Hz to be within 0.12 Hz of ' + target + ' Hz');
+  }
+});
+
+test('clears the tracked frequency after repeated invalid windows', () => {
+  const engine = makeEngine(300, 800);
+  const valid = engine.analyzeSamples(makeTone(engine, 500));
+  assert.equal(valid.hasSignal, true);
+
+  const silent = new Float32Array(engine.windowSize);
+  const firstInvalid = engine.analyzeSamples(silent);
+  assert.equal(firstInvalid.hasSignal, false);
+  assert.equal(engine.trackedFreq, 500);
+
+  const secondInvalid = engine.analyzeSamples(silent);
+  assert.equal(secondInvalid.hasSignal, false);
+  assert.equal(engine.trackedFreq, null);
 });
