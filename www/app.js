@@ -67,10 +67,8 @@
       }
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
-      if (typeof saved.cameraMode === 'string' &&
-          ['off', 'camera', '3d'].includes(saved.cameraMode)) {
-        state.cameraMode = saved.cameraMode;
-      }
+      // Camera is intentionally not restored from storage: it must start only
+      // after an explicit user action in this session.
       if (saved.band && typeof saved.band === 'object') {
         state.band.enabled = Boolean(saved.band.enabled);
         state.band.minHz = clamp(Number(saved.band.minHz) || 20, 0.1, 24000);
@@ -95,7 +93,6 @@
         sensitivityHz: state.sensitivityHz,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
-        cameraMode: state.cameraMode,
         band: state.band,
         bluetooth: state.bluetooth
       }));
@@ -224,8 +221,7 @@
     state.currentFrequency = current;
     setText('currentFrequency', current.toFixed(2) + ' Hz');
     setText('signalQualityNote',
-      'نافذة ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms · RMS ' +
-      (analysis.rms || 0).toFixed(4));
+      'زمن نافذة القياس: ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms');
 
     if (state.referenceFrequency === null) {
       setText('referenceFrequency', 'غير محدد');
@@ -374,7 +370,8 @@
       setText('bluetoothStatus', 'تم اختيار مدخل صوت يظهره النظام؛ يلزم اختبار مرور إشارة الدارة فعلياً.');
     }
     setStatus('جاري تحليل الإشارة', 'balanced');
-    setText('signalQualityNote', 'لا توجد قراءة حتى يلتقط المحرك إشارة صالحة');
+    setText('signalQualityNote', 'بانتظار التقاط إشارة صالحة');
+    await refreshAudioInputs();
     updateSourceDetails();
   }
 
