@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { AudioFrequencyEngine } = require('../www/audio-engine.js');
+const { loadAudioFrequencyEngine } = require('./helpers/load-audio-engine.cjs');
+const AudioFrequencyEngine = loadAudioFrequencyEngine();
 
 test('DSP worker receives audio blocks and returns analysis messages', () => {
   const source = fs.readFileSync('www/frequency-worker.js', 'utf8');
