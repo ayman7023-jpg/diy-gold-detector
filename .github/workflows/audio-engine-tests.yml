@@ -30,3 +30,7 @@ jobs:
           node --check --input-type=module < src/index.js
       - name: Run synthetic DSP tests
         run: node --test tests/*.test.cjs
+      - name: Validate Cloudflare Worker bundle without deployment
+        run: |
+          npm install --no-audit --no-fund
+          npx wrangler deploy --dry-run
