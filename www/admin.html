@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b1120" />
   <title>إدارة كاشف المعادن</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="/styles.css" />
   <style>
     .admin-shell { width:min(100%,760px); margin:0 auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
     .admin-box { background:var(--bg-card); border:1px solid var(--border-thin); border-radius:var(--radius-md); padding:12px; display:flex; flex-direction:column; gap:9px; }
@@ -71,7 +71,7 @@
         </label>
         <button type="button" id="savePasscodeBtn" class="btn-primary full-w">حفظ كلمة المرور</button>
         <div id="passcodeStatus" class="status-note"></div>
-        <div class="status-note status-warning">عند إيقاف الحماية، يكفي إدخال البريد المسموح به ومعرفة رابط الإدارة. كلمة المرور المحفوظة لا تُحذف.</div>
+        <div class="status-note status-warning">تنبيه أمني: عند إيقاف الحماية لا يتحقق الخادم من ملكية البريد الإلكتروني؛ يمكن لأي شخص الوصول إلى واجهة الإدارة تقليد البريد في الطلب. أبق كلمة المرور مفعّلة لحماية الرسائل والإحصاءات. إيقافها لا يحذف كلمة المرور المحفوظة.</div>
       </section>
 
       <nav class="admin-tabs">
@@ -113,7 +113,6 @@
           <div class="stat-card"><span>مرات فتح التطبيق</span><strong id="statAppOpen">0</strong></div>
           <div class="stat-card"><span>التثبيتات المرصودة</span><strong id="statAppInstalled">0</strong></div>
           <div class="stat-card"><span>بدء التحليل الفعلي</span><strong id="statMeasureStart">0</strong></div>
-          <div class="stat-card"><span>نقرات الروابط</span><strong id="statYtClick">0</strong></div>
         </div>
         <div class="status-note" id="statBreakdown"></div>
         <button type="button" id="refreshStatsBtn" class="btn-sub full-w">تحديث الإحصاءات</button>
@@ -149,6 +148,6 @@
     </section>
   </main>
 
-  <script src="admin.js"></script>
+  <script src="/admin.js"></script>
 </body>
 </html>
