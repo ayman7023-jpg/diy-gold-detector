@@ -1,269 +1,371 @@
 (function () {
-  const SESSION_KEY = 'diy_gd_admin_token_v1';
+  'use strict';
+
+  const OWNER_EMAIL = 'AYMAN7023@GMAIL.COM';
+  const SESSION_KEY = 'diy_gd_admin_session_v2';
   const $ = (id) => document.getElementById(id);
 
+  let ownerEmail = '';
   let adminToken = '';
+  let passwordEnabled = false;
+  let hasPassword = false;
   let currentDraft = null;
-  let hasPasscode = false;
 
-  function getToken() {
-    return adminToken || sessionStorage.getItem(SESSION_KEY) || '';
+  function saveSession() {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        email: ownerEmail,
+        passcode: adminToken
+      }));
+    } catch (_) {}
   }
 
-  function setToken(tok) {
-    adminToken = tok;
-    if (tok) {
-      sessionStorage.setItem(SESSION_KEY, tok);
-    } else {
-      sessionStorage.removeItem(SESSION_KEY);
+  function clearSession() {
+    ownerEmail = '';
+    adminToken = '';
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
+  }
+
+  function restoreSession() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '{}');
+      ownerEmail = String(saved.email || '');
+      adminToken = String(saved.passcode || '');
+    } catch (_) {
+      clearSession();
     }
   }
 
   async function apiRequest(url, method = 'GET', body = null) {
-    const token = getToken();
     const headers = { 'Content-Type': 'application/json' };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-      headers['X-Admin-Key'] = token;
-    }
-    const opts = { method, headers };
-    if (body !== null) opts.body = JSON.stringify(body);
-    const res = await fetch(url, opts);
-    const data = await res.json().catch(() => ({}));
-    return { status: res.status, ok: res.ok, data };
-  }
+    if (ownerEmail) headers['X-Admin-Email'] = ownerEmail;
+    if (adminToken) headers['X-Admin-Key'] = adminToken;
 
-  function updateLockUI() {
-    if (hasPasscode) {
-      $('lockStateLabel').textContent = 'محمية برقم سري';
-      $('lockStateLabel').className = 'class-positive';
-      $('clearPasscodeBtn').classList.remove('hidden');
-      $('logoutBtn').classList.remove('hidden');
-    } else {
-      $('lockStateLabel').textContent = 'مفتوحة (بدون رقم سري)';
-      $('lockStateLabel').className = 'class-negative';
-      $('clearPasscodeBtn').classList.add('hidden');
-      $('logoutBtn').classList.add('hidden');
+    const options = { method, headers };
+    if (body !== null) options.body = JSON.stringify(body);
+
+    try {
+      const response = await fetch(url, options);
+      const data = await response.json().catch(() => ({}));
+      return { status: response.status, ok: response.ok, data };
+    } catch (_) {
+      return { status: 0, ok: false, data: { error: 'تعذر الاتصال بالخادم.' } };
     }
   }
 
-  async function initAdmin() {
-    const check = await apiRequest('/api/admin-auth', 'GET');
-    hasPasscode = Boolean(check.data && check.data.hasPasscode);
+  function setStatus(id, message, warning = false) {
+    const element = $(id);
+    if (!element) return;
+    element.textContent = message || '';
+    element.classList.toggle('status-warning', Boolean(warning));
+  }
 
-    if (!hasPasscode || (check.ok && check.data && check.data.authenticated)) {
-      openDashboard();
-    } else {
-      $('loginPanel').classList.remove('hidden');
-      $('dashboardPanel').classList.add('hidden');
+  function updateProtectionUI() {
+    if ($('loginPasswordWrap')) {
+      $('loginPasswordWrap').classList.toggle('hidden', !passwordEnabled);
+    }
+    if ($('protectionEnabledToggle')) {
+      $('protectionEnabledToggle').checked = passwordEnabled;
+    }
+    if ($('protectionSummary')) {
+      $('protectionSummary').textContent = passwordEnabled
+        ? 'الحماية مفعّلة: يلزم البريد المعتمد وكلمة المرور.'
+        : 'الحماية معطّلة: يلزم إدخال البريد المعتمد فقط، مع بقاء رابط الإدارة غير معلن.';
+    }
+    if ($('protectionStateNote')) {
+      $('protectionStateNote').textContent = passwordEnabled
+        ? 'الحماية مفعّلة؛ أدخل كلمة المرور.'
+        : 'الحماية معطّلة حالياً؛ يمكن الدخول بالبريد المعتمد.';
     }
   }
 
-  async function attemptLogin(keyValue) {
-    const cleanKey = String(keyValue || '').trim();
-    if (!cleanKey) {
-      $('loginMsg').textContent = 'يرجى إدخال الرقم السري.';
-      return;
-    }
-    setToken(cleanKey);
-    const check = await apiRequest('/api/admin-auth', 'GET');
-    if (!check.ok || !check.data || !check.data.authenticated) {
-      setToken('');
-      $('loginMsg').textContent = 'الرقم السري غير صحيح.';
-      return;
-    }
-    $('loginMsg').textContent = '';
-    openDashboard();
+  function showLogin(message = '') {
+    $('loginPanel').classList.remove('hidden');
+    $('dashboardPanel').classList.add('hidden');
+    $('logoutBtn').classList.add('hidden');
+    if ($('adminEmailInput')) $('adminEmailInput').value = ownerEmail || '';
+    if ($('adminKeyInput')) $('adminKeyInput').value = '';
+    updateProtectionUI();
+    setStatus('loginMsg', message);
+  }
+
+  async function verifyCurrentLogin() {
+    const response = await apiRequest('/api/admin-auth', 'GET');
+    passwordEnabled = Boolean(response.data && response.data.passwordEnabled);
+    hasPassword = Boolean(response.data && response.data.hasPassword);
+    return response.ok && Boolean(response.data && response.data.authenticated);
   }
 
   async function openDashboard() {
     $('loginPanel').classList.add('hidden');
     $('dashboardPanel').classList.remove('hidden');
-    updateLockUI();
+    $('logoutBtn').classList.remove('hidden');
+    updateProtectionUI();
+    await loadAnnouncement();
+    await loadStats();
+  }
 
-    const ann = await apiRequest('/api/announcement', 'GET');
-    if (ann.ok) fillAnnouncementForm(ann.data);
-    loadStats();
+  async function initAdmin() {
+    restoreSession();
+
+    // Read only the protection state first. No admin data is exposed by this request.
+    const config = await apiRequest('/api/admin-auth', 'GET');
+    passwordEnabled = Boolean(config.data && config.data.passwordEnabled);
+    hasPassword = Boolean(config.data && config.data.hasPassword);
+    updateProtectionUI();
+
+    if (ownerEmail) {
+      const authenticated = await verifyCurrentLogin();
+      if (authenticated) {
+        await openDashboard();
+        return;
+      }
+      clearSession();
+    }
+
+    showLogin();
+  }
+
+  async function login() {
+    const email = String($('adminEmailInput').value || '').trim();
+    const password = String($('adminKeyInput').value || '');
+    ownerEmail = email;
+    adminToken = passwordEnabled ? password : '';
+    if (email.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
+      setStatus('loginMsg', 'هذا البريد غير مصرح له بالدخول.', true);
+      return;
+    }
+    if (passwordEnabled && !password) {
+      setStatus('loginMsg', 'أدخل كلمة المرور.', true);
+      return;
+    }
+
+    setStatus('loginMsg', 'جاري التحقق من بيانات الدخول...');
+    const authenticated = await verifyCurrentLogin();
+    if (!authenticated) {
+      adminToken = '';
+      setStatus('loginMsg', passwordEnabled ? 'البريد أو كلمة المرور غير صحيحة.' : 'تعذر التحقق من البريد.', true);
+      return;
+    }
+
+    saveSession();
+    setStatus('loginMsg', '');
+    await openDashboard();
+  }
+
+  async function logout() {
+    clearSession();
+    currentDraft = null;
+    showLogin('تم تسجيل الخروج.');
   }
 
   async function savePasscode() {
-    const newPass = $('newPasscodeInput').value.trim();
-    if (!newPass) {
-      $('passcodeStatus').textContent = 'اكتب رقماً سرياً أولاً في الخانة.';
+    const newPassword = String($('newPasscodeInput').value || '');
+    if (newPassword.length < 6) {
+      setStatus('passcodeStatus', 'كلمة المرور يجب أن تتكون من 6 أحرف أو أرقام على الأقل.', true);
       return;
     }
-    $('passcodeStatus').textContent = 'جاري حفظ الرقم السري...';
-    const res = await apiRequest('/api/admin-auth', 'POST', { passcode: newPass });
-    if (!res.ok) {
-      $('passcodeStatus').textContent = res.data.error || 'تعذر حفظ الرقم السري.';
+
+    setStatus('passcodeStatus', 'جاري حفظ كلمة المرور...');
+    const result = await apiRequest('/api/admin-auth', 'POST', {
+      action: 'set_password',
+      newPasscode: newPassword
+    });
+    if (!result.ok) {
+      setStatus('passcodeStatus', result.data.error || 'تعذر حفظ كلمة المرور.', true);
       return;
     }
-    setToken(newPass);
-    hasPasscode = true;
+
+    adminToken = newPassword;
+    hasPassword = true;
+    saveSession();
     $('newPasscodeInput').value = '';
-    updateLockUI();
-    $('passcodeStatus').textContent = 'تم حفظ الرقم السري وتفعيل القفل بنجاح.';
+    setStatus('passcodeStatus', 'تم حفظ كلمة المرور. لم يتم تغيير حالة الحماية.');
   }
 
-  async function clearPasscode() {
-    $('passcodeStatus').textContent = 'جاري إلغاء الرقم السري...';
-    const res = await apiRequest('/api/admin-auth', 'POST', { passcode: '' });
-    if (!res.ok) {
-      $('passcodeStatus').textContent = res.data.error || 'تعذر إلغاء الرقم السري.';
+  async function toggleProtection() {
+    const requested = Boolean($('protectionEnabledToggle').checked);
+    setStatus('passcodeStatus', requested
+      ? 'جاري التحقق من كلمة المرور وتفعيل الحماية...'
+      : 'جاري إيقاف طلب كلمة المرور...');
+
+    const result = await apiRequest('/api/admin-auth', 'POST', {
+      action: 'set_protection',
+      enabled: requested
+    });
+
+    if (!result.ok) {
+      $('protectionEnabledToggle').checked = passwordEnabled;
+      setStatus('passcodeStatus', result.data.error || 'تعذر تغيير حالة الحماية.', true);
       return;
     }
-    setToken('');
-    hasPasscode = false;
-    updateLockUI();
-    $('passcodeStatus').textContent = 'تم إلغاء الرقم السري؛ اللوحة تفتح الآن بدون قفل.';
+
+    passwordEnabled = Boolean(result.data.passwordEnabled);
+    hasPassword = Boolean(result.data.hasPassword);
+    updateProtectionUI();
+    setStatus('passcodeStatus', passwordEnabled
+      ? 'تم تفعيل الحماية. ستحتاج إلى البريد وكلمة المرور في الدخول التالي.'
+      : 'تم إيقاف طلب كلمة المرور. بقيت كلمة المرور محفوظة.');
+    saveSession();
   }
 
-  function fillAnnouncementForm(data) {
-    $('msgEnabled').checked = Boolean(data && data.enabled);
-    $('msgId').value = (data && data.id) ? String(data.id) : `msg-${Date.now()}`;
-    $('msgText').value = (data && data.text) ? String(data.text) : '';
-    $('msgThumb').value = (data && data.imageUrl) ? String(data.imageUrl) : '';
-    $('msgUrl').value = (data && data.url) ? String(data.url) : '';
+  function switchTab(name) {
+    const tabs = [
+      ['announcement', 'tabAnnouncement', 'panelAnnouncement'],
+      ['stats', 'tabStats', 'panelStats'],
+      ['gemini', 'tabGemini', 'panelGemini']
+    ];
+    for (const [key, tabId, panelId] of tabs) {
+      $(tabId).classList.toggle('tab-active', key === name);
+      $(panelId).classList.toggle('hidden', key !== name);
+    }
+  }
+
+  async function loadAnnouncement() {
+    const result = await apiRequest('/api/announcement', 'GET');
+    if (!result.ok) {
+      setStatus('announcementStatus', 'تعذر قراءة الرسالة الحالية.', true);
+      return;
+    }
+    const data = result.data || {};
+    $('msgEnabled').checked = Boolean(data.enabled ?? data.active);
+    $('msgId').value = String(data.id || '');
+    $('msgText').value = String(data.text || '');
+    $('msgThumb').value = String(data.imageUrl || '');
+    $('msgUrl').value = String(data.url || '');
+    setStatus('announcementStatus', 'تم تحميل الرسالة الحالية.');
   }
 
   async function saveAnnouncement() {
-    $('announcementStatus').textContent = 'جاري الحفظ في ANNOUNCEMENTS_KV...';
     const payload = {
-      enabled: $('msgEnabled').checked,
-      id: $('msgId').value.trim() || `msg-${Date.now()}`,
-      text: $('msgText').value.trim(),
-      imageUrl: $('msgThumb').value.trim(),
-      url: $('msgUrl').value.trim()
+      enabled: Boolean($('msgEnabled').checked),
+      id: String($('msgId').value || '').trim() || ('msg-' + Date.now()),
+      text: String($('msgText').value || '').trim(),
+      imageUrl: String($('msgThumb').value || '').trim(),
+      url: String($('msgUrl').value || '').trim()
     };
 
-    const res = await apiRequest('/api/announcement', 'POST', payload);
-    if (!res.ok) {
-      $('announcementStatus').textContent = res.data.error || 'تعذر حفظ الرسالة.';
+    setStatus('announcementStatus', 'جاري حفظ الرسالة...');
+    const result = await apiRequest('/api/announcement', 'POST', payload);
+    if (!result.ok) {
+      setStatus('announcementStatus', result.data.error || 'تعذر حفظ الرسالة.', true);
       return;
     }
-    $('announcementStatus').textContent = 'تم حفظ الرسالة وتحديثها فوراً.';
+    $('msgId').value = payload.id;
+    setStatus('announcementStatus', payload.enabled
+      ? 'تم حفظ الرسالة ونشرها للمستخدمين.'
+      : 'تم حفظ الرسالة وهي متوقفة.');
   }
 
   async function loadStats() {
-    const res = await apiRequest('/api/stats', 'GET');
-    if (!res.ok || !res.data) return;
-    const s = res.data;
-    $('statAppOpen').textContent = Number(s.app_open || 0);
-    $('statAppInstalled').textContent = Number(s.app_installed || 0);
-    $('statMeasureStart').textContent = Number(s.measure_start || 0);
-    $('statYtClick').textContent = Number(s.youtube_click || 0);
-    const byMode = s.by_mode || {};
+    const result = await apiRequest('/api/stats', 'GET');
+    if (!result.ok) {
+      setStatus('statBreakdown', result.data.error || 'تعذر تحميل الإحصاءات.', true);
+      return;
+    }
+
+    const stats = result.data || {};
+    $('statAppOpen').textContent = Number(stats.app_open || 0).toLocaleString('en-US');
+    $('statAppInstalled').textContent = Number(stats.app_installed || 0).toLocaleString('en-US');
+    $('statMeasureStart').textContent = Number(stats.measure_start || 0).toLocaleString('en-US');
+    $('statYtClick').textContent = Number(stats.youtube_click || 0).toLocaleString('en-US');
+
+    const modes = stats.by_mode || {};
     $('statBreakdown').textContent =
-      `أصلي: ${Number(byMode.classic || 0)} | مرئي: ${Number(byMode.visual || 0)} | تتبع: ${Number(byMode.tracking || 0)}`;
+      'بدون كاميرا: ' + Number(modes.off || 0).toLocaleString('en-US') +
+      ' · الكاميرا: ' + Number(modes.camera || 0).toLocaleString('en-US') +
+      ' · كاميرا + 3D: ' + Number(modes['3d'] || 0).toLocaleString('en-US');
   }
 
   async function askGemini() {
-    const filePath = $('geminiFilePath').value.trim();
-    const autoFind = $('geminiAutoFind').checked;
-    const prompt = $('geminiPrompt').value.trim();
-
+    const prompt = String($('geminiPrompt').value || '').trim();
     if (!prompt) {
-      $('geminiStatus').textContent = 'اكتب وصف التعديل أو سؤالك أولاً.';
+      setStatus('geminiStatus', 'اكتب وصف التعديل أولاً.', true);
       return;
     }
 
-    $('geminiQuestionBox').classList.add('hidden');
-    $('geminiStatus').textContent = 'جاري التواصل مع Gemini...';
-    currentDraft = null;
     $('draftPreviewWrap').classList.add('hidden');
-
-    const res = await apiRequest('/api/gemini-edit', 'POST', {
-      action: 'draft',
-      filePath,
-      autoFind,
-      prompt
+    $('geminiQuestionBox').classList.add('hidden');
+    setStatus('geminiStatus', 'جاري إعداد المسودة...');
+    const result = await apiRequest('/api/gemini-edit', 'POST', {
+      prompt,
+      filePath: String($('geminiFilePath').value || '').trim(),
+      autoFind: Boolean($('geminiAutoFind').checked)
     });
 
-    if (!res.ok) {
-      $('geminiStatus').textContent = res.data.error || 'حدث خطأ أثناء الاتصال بـ Gemini.';
+    if (!result.ok) {
+      setStatus('geminiStatus', result.data.error || 'تعذر إعداد المسودة.', true);
       return;
     }
-
-    if (res.data.clarificationQuestion) {
-      $('geminiQuestionBox').textContent = `سؤال استيضاح من Gemini: ${res.data.clarificationQuestion}`;
+    if (result.data.clarificationQuestion) {
+      $('geminiQuestionBox').textContent = result.data.clarificationQuestion;
       $('geminiQuestionBox').classList.remove('hidden');
-      $('geminiStatus').textContent = 'يرجى توضيح المطلوب في خانة الوصف ثم إعادة الإرسال.';
+      setStatus('geminiStatus', '');
       return;
     }
 
-    currentDraft = res.data.draft;
+    currentDraft = result.data.draft || null;
+    if (!currentDraft) {
+      setStatus('geminiStatus', 'لم تصل مسودة صالحة.', true);
+      return;
+    }
     $('draftTargetPath').textContent = currentDraft.path;
-    $('draftCodeView').textContent = currentDraft.proposedContent || '';
+    $('draftCodeView').textContent = currentDraft.proposedContent;
     $('draftPreviewWrap').classList.remove('hidden');
-    $('geminiStatus').textContent = 'تم تجهيز المسودة. راجع الكود ثم اضغط «اعتماد ورفع إلى GitHub».';
+    setStatus('geminiStatus', 'تم إعداد المسودة. راجعها قبل الاعتماد.');
   }
 
   async function approveAndPushDraft() {
     if (!currentDraft) return;
-    $('geminiStatus').textContent = 'جاري التحقق ورفع التعديل إلى GitHub...';
-
-    const res = await apiRequest('/api/gemini-edit', 'POST', {
+    setStatus('geminiStatus', 'جاري رفع المسودة إلى GitHub...');
+    const result = await apiRequest('/api/gemini-edit', 'POST', {
       action: 'commit',
       draft: currentDraft
     });
-
-    if (!res.ok) {
-      $('geminiStatus').textContent = res.data.error || 'تعذر رفع التعديل إلى GitHub.';
+    if (!result.ok) {
+      setStatus('geminiStatus', result.data.error || 'فشل رفع التعديل.', true);
       return;
     }
-
-    $('geminiStatus').textContent = `تم اعتماد ورفع التعديل بنجاح إلى ${currentDraft.path}.`;
     currentDraft = null;
     $('draftPreviewWrap').classList.add('hidden');
+    setStatus('geminiStatus', 'تم رفع التعديل إلى الفرع المحدد في إعدادات Worker.');
   }
 
   function discardDraft() {
     currentDraft = null;
     $('draftPreviewWrap').classList.add('hidden');
-    $('geminiStatus').textContent = 'تم إلغاء المسودة ولم يتم رفع أي شيء.';
+    setStatus('geminiStatus', 'تم إلغاء المسودة.');
   }
 
-  function switchTab(tabName) {
-    ['tabAnnouncement', 'tabStats', 'tabGemini'].forEach((id) => $(id).classList.remove('tab-active'));
-    ['panelAnnouncement', 'panelStats', 'panelGemini'].forEach((id) => $(id).classList.add('hidden'));
+  function bindEvents() {
+    $('loginBtn').addEventListener('click', login);
+    $('logoutBtn').addEventListener('click', logout);
+    $('savePasscodeBtn').addEventListener('click', savePasscode);
+    $('protectionEnabledToggle').addEventListener('change', toggleProtection);
 
-    if (tabName === 'announcement') {
-      $('tabAnnouncement').classList.add('tab-active');
-      $('panelAnnouncement').classList.remove('hidden');
-    } else if (tabName === 'stats') {
-      $('tabStats').classList.add('tab-active');
-      $('panelStats').classList.remove('hidden');
-      loadStats();
-    } else if (tabName === 'gemini') {
-      $('tabGemini').classList.add('tab-active');
-      $('panelGemini').classList.remove('hidden');
-    }
+    $('tabAnnouncement').addEventListener('click', () => switchTab('announcement'));
+    $('tabStats').addEventListener('click', () => switchTab('stats'));
+    $('tabGemini').addEventListener('click', () => switchTab('gemini'));
+
+    $('saveAnnouncementBtn').addEventListener('click', saveAnnouncement);
+    $('refreshStatsBtn').addEventListener('click', loadStats);
+    $('askGeminiBtn').addEventListener('click', askGemini);
+    $('approvePushBtn').addEventListener('click', approveAndPushDraft);
+    $('discardDraftBtn').addEventListener('click', discardDraft);
+
+    $('adminKeyInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') login();
+    });
   }
 
-  $('loginBtn').addEventListener('click', () => attemptLogin($('adminKeyInput').value));
-  $('adminKeyInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') attemptLogin($('adminKeyInput').value);
-  });
+  async function init() {
+    bindEvents();
+    await initAdmin();
+  }
 
-  $('logoutBtn').addEventListener('click', () => {
-    setToken('');
-    $('dashboardPanel').classList.add('hidden');
-    $('logoutBtn').classList.add('hidden');
-    $('loginPanel').classList.remove('hidden');
-    $('adminKeyInput').value = '';
-  });
-
-  $('savePasscodeBtn').addEventListener('click', savePasscode);
-  $('clearPasscodeBtn').addEventListener('click', clearPasscode);
-  $('tabAnnouncement').addEventListener('click', () => switchTab('announcement'));
-  $('tabStats').addEventListener('click', () => switchTab('stats'));
-  $('tabGemini').addEventListener('click', () => switchTab('gemini'));
-
-  $('saveAnnouncementBtn').addEventListener('click', saveAnnouncement);
-  $('refreshStatsBtn').addEventListener('click', loadStats);
-  $('askGeminiBtn').addEventListener('click', askGemini);
-  $('approvePushBtn').addEventListener('click', approveAndPushDraft);
-  $('discardDraftBtn').addEventListener('click', discardDraft);
-
-  initAdmin();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  } else {
+    init();
+  }
 })();
