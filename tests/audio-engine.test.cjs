@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { AudioFrequencyEngine } = require('../www/audio-engine.js');
+const { loadAudioFrequencyEngine } = require('./helpers/load-audio-engine.cjs');
+const AudioFrequencyEngine = loadAudioFrequencyEngine();
 
 const SAMPLE_RATE = 48000;
 
