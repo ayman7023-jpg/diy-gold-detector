@@ -22,6 +22,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check www/audio-engine.js
+          node --check www/frequency-worker.js
           node --check www/app.js
       - name: Run synthetic DSP tests
         run: node --test tests/audio-engine.test.cjs
