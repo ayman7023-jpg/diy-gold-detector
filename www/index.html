@@ -4,173 +4,135 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0b1120" />
-  <title>DIY GOLD DETECTOR</title>
+  <meta name="description" content="تطبيق لتحليل التردد الحقيقي الوارد من كاشف المعادن الخارجي." />
+  <title>كاشف المعادن — DIY GOLD DETECTOR</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="app.css" />
 </head>
 <body class="rtl-dark">
-  <div id="announcementBanner" class="announcement-banner hidden" role="status"></div>
+  <div id="announcementBanner" class="app-announcement hidden" role="status" aria-live="polite">
+    <button id="announcementClose" type="button" class="announcement-close" aria-label="إغلاق الرسالة">×</button>
+    <div id="announcementContent" class="announcement-content"></div>
+  </div>
 
-  <header class="app-header">
-    <div class="header-brand">
+  <header class="detector-header">
+    <div class="brand-row">
       <img src="icon-192.png" alt="DIY Gold Detector" class="brand-icon" />
-      <div>
-        <h1 id="systemTitle" class="system-title">كاشف المعادن</h1>
-        <span id="liveBadge" class="live-badge hidden">مباشر</span>
+      <div class="brand-copy">
+        <h1>كاشف المعادن</h1>
+        <span>تحليل تردد جهاز خارجي</span>
       </div>
     </div>
 
-    <nav class="mode-tabs" aria-label="تبديل الأنظمة">
-      <button id="tabClassic" type="button" class="tab-btn active">1. كلاسيك</button>
-      <button id="tabVisual" type="button" class="tab-btn">2. مرئي</button>
-      <button id="tabTracking" type="button" class="tab-btn">3. تتبع</button>
+    <nav class="camera-mode-tabs" aria-label="أوضاع الكاميرا">
+      <button id="cameraOffBtn" type="button" class="camera-mode-btn active" aria-pressed="true">بدون كاميرا</button>
+      <button id="cameraBtn" type="button" class="camera-mode-btn" aria-pressed="false">الكاميرا</button>
+      <button id="camera3dBtn" type="button" class="camera-mode-btn" aria-pressed="false">كاميرا + 3D</button>
     </nav>
   </header>
 
-  <main class="app-main">
-    <section class="viewport-stage">
+  <main class="detector-main">
+    <section id="cameraStage" class="camera-stage mode-off" aria-label="عرض الكاميرا والمجسم">
       <video id="cameraVideo" class="camera-video" playsinline muted autoplay></video>
-      <div id="cameraFallback" class="camera-fallback">
-        <span id="cameraStatusText">متوقفة</span>
-      </div>
+      <canvas id="detector3dCanvas" class="detector-3d-canvas" aria-label="المجسم ثلاثي الأبعاد"></canvas>
+      <div id="cameraMessage" class="camera-message">الكاميرا متوقفة</div>
+      <div id="cameraError" class="camera-error hidden"></div>
+    </section>
 
-      <!-- تراكب النظام الثاني: الكاشف المرئي -->
-      <div id="visualOverlay" class="visual-overlay hidden">
-        <div class="visual-meta">
-          <span id="lockBadge" class="lock-badge">بحث</span>
-          <span id="visLockText" class="lock-text hidden">قفل هدف</span>
-          <span id="visTrendBadge" class="trend-badge">حالة المؤشر: محايد</span>
+    <section class="measurement-card" aria-label="قراءات التردد">
+      <div class="readout-grid">
+        <div class="readout-item">
+          <span>التردد الحالي</span>
+          <strong id="currentFrequency">--</strong>
         </div>
-
-        <svg id="domeSvg" class="dome-svg" viewBox="0 0 220 130" aria-hidden="true">
-          <rect id="tolZoneRect" x="45" y="96" width="130" height="8" rx="4" fill="rgba(56,189,248,0.22)" />
-          <g id="targetDomeGroup" opacity="0">
-            <path id="domeShell" d="M 20 105 A 90 82 0 0 1 200 105" fill="none" stroke="#22c55e" stroke-width="4" />
-            <path id="domeRing" d="M 38 105 A 72 64 0 0 1 182 105" fill="none" stroke="#22c55e" stroke-width="2.5" />
-            <path id="domeArc3" d="M 54 105 A 56 48 0 0 1 166 105" fill="none" stroke="#22c55e" stroke-width="2" opacity="0" />
-            <path id="domeArc4" d="M 70 105 A 40 34 0 0 1 150 105" fill="none" stroke="#22c55e" stroke-width="1.8" opacity="0" />
-            <path id="domeArc5" d="M 84 105 A 26 22 0 0 1 136 105" fill="none" stroke="#22c55e" stroke-width="1.6" opacity="0" />
-            <path id="domeArc6" d="M 96 105 A 14 12 0 0 1 124 105" fill="none" stroke="#22c55e" stroke-width="1.4" opacity="0" />
-            <path id="domeArc7" d="M 105 105 A 5 5 0 0 1 115 105" fill="none" stroke="#22c55e" stroke-width="1.2" opacity="0" />
-            <circle id="visPulseCore" cx="110" cy="105" r="7" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.22" />
-            <circle id="visPeakMarker" cx="110" cy="88" r="4" fill="#22c55e" opacity="0" />
-          </g>
-        </svg>
+        <div class="readout-item">
+          <span>التردد المرجعي</span>
+          <strong id="referenceFrequency">غير محدد</strong>
+        </div>
+        <div class="readout-item readout-diff">
+          <span>فرق التردد</span>
+          <strong id="frequencyDifference">--</strong>
+        </div>
       </div>
 
-      <!-- تراكب النظام الثالث: التتبع الترددي -->
-      <div id="trackingOverlay" class="tracking-overlay hidden">
-        <div id="jumpShape" class="jump-shape hidden">قفزة ترددية</div>
+      <div class="measurement-status-row">
+        <span id="measurementStatus" class="measurement-status">التحليل متوقف</span>
+        <span id="signalQualityNote" class="signal-note">بانتظار بدء التحليل</span>
       </div>
-    </section>
 
-    <!-- رسائل الخطأ المشتركة -->
-    <div id="errorBanner1" class="error-banner hidden"></div>
-    <div id="errorBanner2" class="error-banner hidden"></div>
-    <div id="errorBanner3" class="error-banner hidden"></div>
-
-    <!-- HUD العلوي والسفلي لكل نظام -->
-    <section id="hudTopClassic" class="hud-card">
-      <div class="hud-row">
-        <div><small>التردد الحالي</small><strong id="classicFreq">--</strong></div>
-        <div><small>التردد المرجعي</small><strong id="classicReference">--</strong></div>
-        <div><small>الفرق Δf</small><strong id="classicDiff">--</strong></div>
-        <div><small>الحالة</small><strong id="classicState">متوقف</strong></div>
-        <span id="classicClass" class="class-tag">متوقف</span>
-      </div>
-      <div class="meter-track"><div id="classicDiffBar" class="meter-bar"></div></div>
-    </section>
-
-    <section id="hudTopVisual" class="hud-card hidden">
-      <div class="hud-row">
-        <div><small>التردد الحالي</small><strong id="visCurrentFreq">--</strong></div>
-        <div><small>التردد المرجعي</small><strong id="visReferenceFreq">--</strong></div>
-        <div><small>الفرق Δf</small><strong id="visDiff">--</strong></div>
-        <div><small>الاستجابة المرئية</small><strong id="visStrength">0%</strong></div>
-        <span id="visClass" class="class-tag">متوقف</span>
+      <div class="indicator-wrap" aria-label="مؤشر فرق التردد">
+        <div class="indicator-labels">
+          <span class="lower-label">انخفاض</span>
+          <span>المرجع</span>
+          <span class="higher-label">ارتفاع</span>
+        </div>
+        <div class="indicator-track">
+          <div class="indicator-center"></div>
+          <div id="indicatorBar" class="indicator-bar"></div>
+          <div id="indicatorDot" class="indicator-dot"></div>
+        </div>
       </div>
     </section>
 
-    <section id="hudTopTracking" class="hud-card hidden">
-      <div class="hud-row">
-        <div><small>التردد الحالي</small><strong id="trackFreq">--</strong></div>
-        <div><small>التردد المرجعي</small><strong id="trackReferenceFreq">--</strong></div>
-        <div><small>الفرق Δf</small><strong id="trackDiff">--</strong></div>
-        <span id="trackClass" class="class-tag">متوقف</span>
-      </div>
-      <div class="meter-track"><div id="trackDiffBar" class="meter-bar"></div></div>
-    </section>
-
-    <!-- أزرار التشغيل والتصفير -->
-    <section id="hudBottomClassic" class="actions-bar">
-      <button id="toggleClassicBtn" type="button" class="primary-btn">تشغيل</button>
-      <button id="zeroClassicBtn" type="button" class="secondary-btn" disabled>تعيين المرجع</button>
-    </section>
-
-    <section id="hudBottomVisual" class="actions-bar hidden">
-      <button id="toggleVisualBtn" type="button" class="primary-btn">تشغيل</button>
-      <button id="zeroVisualBtn" type="button" class="secondary-btn" disabled>تعيين المرجع</button>
-    </section>
-
-    <section id="hudBottomTracking" class="actions-bar hidden">
-      <button id="toggleTrackingBtn" type="button" class="primary-btn">تشغيل</button>
-      <button id="zeroTrackingBtn" type="button" class="secondary-btn" disabled>تعيين المرجع</button>
-    </section>
-
-    <!-- لوحة التحكم والإعدادات -->
-    <section id="controlsSystem1" class="panel-card">
-      <h2>إعدادات القياس</h2>
-      <div class="grid-2">
-        <label>السماحية: <span id="tolValText">0.50 Hz</span>
-          <input id="tolSlider" type="range" min="0" max="250" step="0.1" value="0.5" />
+    <section class="settings-card">
+      <h2>إعدادات الاستجابة</h2>
+      <div class="settings-grid">
+        <label class="setting-control">
+          <span>السماحية <b id="toleranceValue">0.50 Hz</b></span>
+          <input id="toleranceSlider" type="range" min="0" max="250" step="0.1" value="0.5" />
         </label>
-        <label>الحساسية (مقياس المؤشر): <span id="spanValText">50 Hz</span>
-          <input id="spanSlider" type="range" min="0" max="250" step="1" value="50" />
+        <label class="setting-control">
+          <span>الحساسية البصرية <b id="sensitivityValue">50 Hz</b></span>
+          <input id="sensitivitySlider" type="range" min="0" max="250" step="1" value="50" />
         </label>
       </div>
-      <div class="toggles-row">
-        <label><input id="soundToggle1" type="checkbox" /> تنبيه صوتي</label>
-        <label><input id="vibToggle1" type="checkbox" /> اهتزاز</label>
+      <p class="setting-hint">الحساسية تغيّر مقدار حركة المؤشر والمجسم فقط، ولا تغيّر قياس التردد أو فرق التردد.</p>
+      <div class="setting-toggles">
+        <label><input id="soundEnabled" type="checkbox" /> تنبيه صوتي خارج نطاق السماحية</label>
+        <label><input id="vibrationEnabled" type="checkbox" /> اهتزاز عند تجاوز السماحية</label>
       </div>
     </section>
 
-    <section class="panel-card">
-      <h2>إعدادات مصدر الإشارة</h2>
-      <div class="grid-3">
-        <label><input id="bandEnabledInput" type="checkbox" /> تحديد نطاق التردد</label>
-        <input id="bandMinInput" type="number" min="0.1" max="24000" step="0.1" value="14500" aria-label="أدنى تردد" />
-        <input id="bandMaxInput" type="number" min="0.2" max="24000" step="0.1" value="15000" aria-label="أعلى تردد" />
-        <button id="applyBandBtn" type="button" class="secondary-btn">تطبيق النطاق</button>
+    <section class="settings-card">
+      <h2>مصدر الإشارة</h2>
+      <div class="source-control">
+        <label for="audioInputSelect">مدخل الصوت</label>
+        <div class="source-row">
+          <select id="audioInputSelect">
+            <option value="">المدخل الافتراضي</option>
+          </select>
+          <button id="refreshAudioInputs" type="button" class="secondary-action">تحديث</button>
+        </div>
       </div>
 
-      <div class="bt-box">
-        <label><input id="btEnabledInput" type="checkbox" /> وضع البلوتوث (استقبال فقط)</label>
-        <label><input id="btExternalSpeakerAlertInput" type="checkbox" checked /> تنبيه عبر السماعة الخارجية</label>
-        <div id="btConnectedBadge" class="bt-badge hidden">متصل: <span id="btConnectedName"></span></div>
-        <div id="btStatusText" class="muted-text">معطّل (الوضع المباشر — الحارس متوقف)</div>
+      <div class="band-settings">
+        <label class="inline-toggle"><input id="bandEnabled" type="checkbox" /> تحديد نطاق التردد يدوياً</label>
+        <div class="band-grid">
+          <label>من (Hz)<input id="bandMinHz" type="number" min="0.1" max="24000" step="0.1" value="20" /></label>
+          <label>إلى (Hz)<input id="bandMaxHz" type="number" min="0.2" max="24000" step="0.1" value="22000" /></label>
+          <button id="applyBand" type="button" class="secondary-action">تطبيق النطاق</button>
+        </div>
+        <p class="setting-hint">قياس الترددات دون 1 Hz يتطلب نافذة زمنية أطول. سيعرض التطبيق زمن النافذة والحد الأدنى القابل للقياس فعلياً.</p>
       </div>
-    </section>
 
-    <!-- أدوات ومعلومات كل نظام -->
-    <section id="navSystem1" class="meta-bar">
-      <span id="sampleRateInfo1">SR: --</span>
-      <a id="youtubeChannelLink" href="#" target="_blank" rel="noopener noreferrer">قناة يوتيوب</a>
+      <div class="bluetooth-settings">
+        <label class="inline-toggle"><input id="bluetoothEnabled" type="checkbox" /> استخدام مدخل Bluetooth عند ظهوره كمدخل صوت</label>
+        <label class="inline-toggle"><input id="externalSpeakerAlert" type="checkbox" checked /> إخراج التنبيه إلى سماعة الهاتف عند استخدام Bluetooth</label>
+        <div id="bluetoothStatus" class="source-status">Bluetooth غير مفعّل</div>
+      </div>
+      <div id="audioInputStatus" class="source-status">لم يبدأ فحص مدخل الصوت بعد</div>
+      <div id="sampleRateInfo" class="technical-info">معدل العينات: --</div>
     </section>
-    <section id="navSystem2" class="meta-bar hidden">
-      <label>سماحية مرئية: <span id="tolVisText">0.50 Hz</span>
-        <input id="tolVisSlider" type="range" min="0" max="50" step="0.1" value="0.5" />
-      </label>
-    </section>
-    <section id="navSystem3" class="meta-bar hidden">
-      <span id="sampleRateInfo3">معدل العينات: --</span>
-    </section>
-
-    <div id="toolsSystem1" class="tools-slot"></div>
-    <div id="toolsSystem2" class="tools-slot hidden"></div>
-    <div id="toolsSystem3" class="tools-slot hidden"></div>
   </main>
 
+  <footer class="fixed-actions">
+    <button id="toggleMeasureBtn" type="button" class="primary-action">بدء التحليل</button>
+    <button id="setReferenceBtn" type="button" class="reference-action" disabled>تعيين المرجع</button>
+  </footer>
+
   <script src="audio-engine.js"></script>
+  <script src="detector-3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
