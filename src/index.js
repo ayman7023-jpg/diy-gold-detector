@@ -412,6 +412,12 @@ async function handleAdminAuth(request, env) {
     if (enabled && !config.hasPassword) {
       return Response.json({ error: 'عيّن كلمة مرور أولاً قبل تفعيل الحماية.' }, { status: 400 });
     }
+    if (enabled && config.hasPassword) {
+      const supplied = getSuppliedAdminPassword(request);
+      if (!supplied || !constantTimeEqual(await hashAdminPassword(supplied), config.hash)) {
+        return Response.json({ error: 'أدخل كلمة المرور المحفوظة لتأكيد تفعيل الحماية.' }, { status: 401 });
+      }
+    }
     // Disabling protection changes only the toggle; the password hash is retained.
     await kv.put(ADMIN_PASSWORD_ENABLED_KEY, enabled ? 'true' : 'false');
     return Response.json({ ok: true, passwordEnabled: enabled, hasPassword: config.hasPassword });
