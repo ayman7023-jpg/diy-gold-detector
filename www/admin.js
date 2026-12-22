@@ -70,12 +70,12 @@
     if ($('protectionSummary')) {
       $('protectionSummary').textContent = passwordEnabled
         ? 'الحماية مفعّلة: يلزم البريد المعتمد وكلمة المرور.'
-        : 'الحماية معطّلة: يلزم إدخال البريد المعتمد فقط، مع بقاء رابط الإدارة غير معلن.';
+        : 'الحماية معطّلة: لا يتحقق الخادم من ملكية البريد؛ فعّل كلمة المرور لحماية لوحة الإدارة.';
     }
     if ($('protectionStateNote')) {
       $('protectionStateNote').textContent = passwordEnabled
         ? 'الحماية مفعّلة؛ أدخل كلمة المرور.'
-        : 'الحماية معطّلة حالياً؛ يمكن الدخول بالبريد المعتمد.';
+        : 'الحماية متوقفة؛ البريد وحده لا يثبت هوية صاحبه.';
     }
   }
 
@@ -185,6 +185,21 @@
 
   async function toggleProtection() {
     const requested = Boolean($('protectionEnabledToggle').checked);
+    let enteredConfirmation = false;
+
+    // When protection is off, the login form does not ask for the saved password.
+    // Reuse the password field in the protection panel to confirm re-enabling it.
+    if (requested && !adminToken && hasPassword) {
+      const savedPassword = String($('newPasscodeInput').value || '');
+      if (!savedPassword) {
+        $('protectionEnabledToggle').checked = passwordEnabled;
+        setStatus('passcodeStatus', 'أدخل كلمة المرور المحفوظة في الحقل أعلاه لتأكيد تفعيل الحماية.', true);
+        return;
+      }
+      adminToken = savedPassword;
+      enteredConfirmation = true;
+    }
+
     setStatus('passcodeStatus', requested
       ? 'جاري التحقق من كلمة المرور وتفعيل الحماية...'
       : 'جاري إيقاف طلب كلمة المرور...');
@@ -195,6 +210,7 @@
     });
 
     if (!result.ok) {
+      if (enteredConfirmation) adminToken = '';
       $('protectionEnabledToggle').checked = passwordEnabled;
       setStatus('passcodeStatus', result.data.error || 'تعذر تغيير حالة الحماية.', true);
       return;
@@ -202,6 +218,7 @@
 
     passwordEnabled = Boolean(result.data.passwordEnabled);
     hasPassword = Boolean(result.data.hasPassword);
+    if (enteredConfirmation) $('newPasscodeInput').value = '';
     updateProtectionUI();
     setStatus('passcodeStatus', passwordEnabled
       ? 'تم تفعيل الحماية. ستحتاج إلى البريد وكلمة المرور في الدخول التالي.'
@@ -268,8 +285,6 @@
     $('statAppOpen').textContent = Number(stats.app_open || 0).toLocaleString('en-US');
     $('statAppInstalled').textContent = Number(stats.app_installed || 0).toLocaleString('en-US');
     $('statMeasureStart').textContent = Number(stats.measure_start || 0).toLocaleString('en-US');
-    $('statYtClick').textContent = Number(stats.youtube_click || 0).toLocaleString('en-US');
-
     const modes = stats.by_mode || {};
     $('statBreakdown').textContent =
       'بدون كاميرا: ' + Number(modes.off || 0).toLocaleString('en-US') +
