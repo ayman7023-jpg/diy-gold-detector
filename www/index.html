@@ -39,7 +39,7 @@
         <div class="visual-meta">
           <span id="lockBadge" class="lock-badge">بحث</span>
           <span id="visLockText" class="lock-text hidden">قفل هدف</span>
-          <span id="visTrendBadge" class="trend-badge">المسار: -- • الذروة: 0.00</span>
+          <span id="visTrendBadge" class="trend-badge">حالة المؤشر: محايد</span>
         </div>
 
         <svg id="domeSvg" class="dome-svg" viewBox="0 0 220 130" aria-hidden="true">
@@ -86,8 +86,7 @@
         <div><small>التردد الحالي</small><strong id="visCurrentFreq">--</strong></div>
         <div><small>التردد المرجعي</small><strong id="visReferenceFreq">--</strong></div>
         <div><small>الفرق Δf</small><strong id="visDiff">--</strong></div>
-        <div><small>الحساسية</small><strong id="visStrength">0%</strong></div>
-        <div><small>العمق</small><strong id="visDepth">--</strong></div>
+        <div><small>الاستجابة المرئية</small><strong id="visStrength">0%</strong></div>
         <span id="visClass" class="class-tag">متوقف</span>
       </div>
     </section>
@@ -127,9 +126,6 @@
         </label>
         <label>الحساسية (مقياس المؤشر): <span id="spanValText">50 Hz</span>
           <input id="spanSlider" type="range" min="0" max="250" step="1" value="50" />
-        </label>
-        <label>التنعيم: <span id="smoothValText">0.30</span>
-          <input id="smoothSlider" type="range" min="0.05" max="1" step="0.05" value="0.3" />
         </label>
       </div>
       <div class="toggles-row">
