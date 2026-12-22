@@ -1,0 +1,114 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { AudioFrequencyEngine } = require('../www/audio-engine.js');
+
+const SAMPLE_RATE = 48000;
+
+function makeEngine(minHz = 200, maxHz = 2000) {
+  const engine = new AudioFrequencyEngine();
+  engine.sampleRate = SAMPLE_RATE;
+  engine.nyquist = SAMPLE_RATE / 2;
+  engine.setBandConfig({
+    enabled: true,
+    minHz,
+    maxHz,
+    minCycles: 3
+  });
+  return engine;
+}
+
+function makeTone(engine, frequency, options = {}) {
+  const amplitude = options.amplitude ?? 0.7;
+  const phase = options.phase ?? 0;
+  const noiseAmplitude = options.noiseAmplitude ?? 0;
+  const secondTone = options.secondTone ?? null;
+  const length = engine.windowSize;
+  const samples = new Float32Array(length);
+
+  for (let i = 0; i < length; i++) {
+    const t = i / SAMPLE_RATE;
+    let value = amplitude * Math.sin((2 * Math.PI * frequency * t) + phase);
+    if (secondTone) {
+      value += secondTone.amplitude *
+        Math.sin((2 * Math.PI * secondTone.frequency * t) + (secondTone.phase ?? 0));
+    }
+    if (noiseAmplitude) {
+      // Deterministic pseudo-noise makes the test repeatable.
+      const x = Math.sin((i + 1) * 12.9898 + 78.233) * 43758.5453;
+      const noise = (x - Math.floor(x)) * 2 - 1;
+      value += noise * noiseAmplitude;
+    }
+    samples[i] = value;
+  }
+  return samples;
+}
+
+test('detects a stable 500 Hz tone', () => {
+  const engine = makeEngine(300, 800);
+  const result = engine.analyzeSamples(makeTone(engine, 500));
+
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(Math.abs(result.frequency - 500) < 1.0,
+    'expected ' + result.frequency + ' Hz to be within 1 Hz of 500 Hz');
+});
+
+test('follows gradual changes in a real tone', () => {
+  const engine = makeEngine(300, 1000);
+  const readings = [500, 510, 520].map((freq) =>
+    engine.analyzeSamples(makeTone(engine, freq))
+  );
+
+  for (const reading of readings) {
+    assert.equal(reading.hasSignal, true, JSON.stringify(reading));
+  }
+  assert.ok(Math.abs(readings[2].frequency - 520) < 1.0);
+});
+
+test('a sudden large frequency step requires confirmation, then is accepted', () => {
+  const engine = makeEngine(300, 2000);
+  const first = engine.analyzeSamples(makeTone(engine, 500));
+  assert.equal(first.hasSignal, true, JSON.stringify(first));
+
+  const transition = engine.analyzeSamples(makeTone(engine, 1600));
+  assert.equal(transition.hasSignal, false);
+  assert.equal(transition.reason, 'reacquiring');
+
+  const confirmed = engine.analyzeSamples(makeTone(engine, 1600, { phase: 0.2 }));
+  assert.equal(confirmed.hasSignal, true, JSON.stringify(confirmed));
+  assert.ok(Math.abs(confirmed.frequency - 1600) < 1.0);
+});
+
+test('rejects broadband noise instead of inventing a tone', () => {
+  const engine = makeEngine(300, 2000);
+  const noise = makeTone(engine, 0, { amplitude: 0, noiseAmplitude: 0.08 });
+  const result = engine.analyzeSamples(noise);
+
+  assert.equal(result.hasSignal, false, JSON.stringify(result));
+  assert.ok([
+    'no_confident_tone',
+    'multiple_tones',
+    'peak_at_band_edge'
+  ].includes(result.reason));
+});
+
+test('rejects two similarly strong tones as ambiguous', () => {
+  const engine = makeEngine(300, 2000);
+  const samples = makeTone(engine, 500, {
+    amplitude: 0.6,
+    secondTone: { frequency: 1200, amplitude: 0.6, phase: 0.4 }
+  });
+  const result = engine.analyzeSamples(samples);
+
+  assert.equal(result.hasSignal, false, JSON.stringify(result));
+  assert.equal(result.reason, 'multiple_tones');
+});
+
+test('supports sub-1 Hz analysis with a longer adaptive window', () => {
+  const engine = makeEngine(0.5, 5);
+  assert.ok(engine.windowSize >= 131072);
+
+  const result = engine.analyzeSamples(makeTone(engine, 0.9));
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(Math.abs(result.frequency - 0.9) < 0.12,
+    'expected ' + result.frequency + ' Hz to be within 0.12 Hz of 0.9 Hz');
+});
