@@ -3,193 +3,149 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>لوحة الإدارة (/admin) — DIY GOLD DETECTOR</title>
+  <meta name="theme-color" content="#0b1120" />
+  <title>إدارة كاشف المعادن</title>
   <link rel="stylesheet" href="styles.css" />
   <style>
-    .admin-box {
-      background: var(--bg-card);
-      border: 1px solid var(--border-thin);
-      border-radius: var(--radius-md);
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .admin-tabs {
-      display: flex;
-      gap: 6px;
-    }
-    .admin-tabs button {
-      flex: 1;
-    }
-    .tab-active {
-      background: var(--accent-green) !important;
-      color: #041208 !important;
-    }
-    .input-dark, .textarea-dark {
-      width: 100%;
-      background: #06100a;
-      color: var(--text-primary);
-      border: 1px solid var(--border-thin);
-      border-radius: var(--radius-sm);
-      padding: 6px 8px;
-      font-size: 0.78rem;
-      font-family: inherit;
-    }
-    .textarea-dark {
-      min-height: 76px;
-      resize: vertical;
-    }
-    .code-diff {
-      background: #030805;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: var(--radius-sm);
-      padding: 8px;
-      font-size: 0.7rem;
-      max-height: 210px;
-      overflow: auto;
-      white-space: pre-wrap;
-      direction: ltr;
-      text-align: left;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    }
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 6px;
-    }
-    .stat-card {
-      background: #07130c;
-      border: 1px solid var(--border-thin);
-      border-radius: var(--radius-sm);
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .stat-card span {
-      font-size: 0.7rem;
-      color: var(--text-secondary);
-    }
-    .stat-card strong {
-      font-size: 1rem;
-      color: var(--accent-green);
-    }
-    .status-note {
-      font-size: 0.74rem;
-      color: #fde68a;
-      min-height: 18px;
-    }
+    .admin-shell { width:min(100%,760px); margin:0 auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+    .admin-box { background:var(--bg-card); border:1px solid var(--border-thin); border-radius:var(--radius-md); padding:12px; display:flex; flex-direction:column; gap:9px; }
+    .admin-tabs { display:flex; gap:6px; flex-wrap:wrap; }
+    .admin-tabs button { flex:1; min-width:100px; }
+    .tab-active { background:var(--accent-green)!important; color:#041208!important; }
+    .input-dark,.textarea-dark { width:100%; background:#06100a; color:var(--text-primary); border:1px solid var(--border-thin); border-radius:var(--radius-sm); padding:9px; font-size:.82rem; font-family:inherit; }
+    .textarea-dark { min-height:90px; resize:vertical; }
+    .field-col { display:flex; flex-direction:column; gap:5px; font-size:.8rem; }
+    .toggle-row { display:flex; align-items:center; gap:8px; font-size:.8rem; }
+    .status-note { min-height:18px; color:#c5d4e7; font-size:.74rem; line-height:1.5; }
+    .stats-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .stat-card { background:#07130c; border:1px solid var(--border-thin); border-radius:var(--radius-sm); padding:10px; display:flex; flex-direction:column; gap:4px; }
+    .stat-card span { color:var(--text-secondary); font-size:.72rem; }
+    .stat-card strong { color:var(--accent-green); font-size:1.2rem; direction:ltr; text-align:right; font-variant-numeric:tabular-nums; }
+    .admin-header { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .admin-header h1 { margin:0; font-size:1.05rem; }
+    .admin-email-note { color:var(--text-secondary); font-size:.72rem; direction:ltr; text-align:right; }
+    .status-warning { color:#f5d88a; }
+    .code-diff { background:#030805; border:1px solid rgba(255,255,255,.14); border-radius:var(--radius-sm); padding:9px; font-size:.7rem; max-height:240px; overflow:auto; white-space:pre-wrap; direction:ltr; text-align:left; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    .draft-actions { display:flex; gap:8px; }
+    .draft-actions button { flex:1; }
   </style>
 </head>
 <body>
-  <main class="app-shell">
-    <header class="top-bar">
-      <div class="brand-row">
-        <h1>لوحة الإدارة (/admin)</h1>
-        <button type="button" id="logoutBtn" class="btn-mini hidden" title="خروج">✕</button>
+  <header class="top-bar">
+    <div class="admin-shell admin-header">
+      <div>
+        <h1>إدارة كاشف المعادن</h1>
+        <div class="admin-email-note">AYMAN7023@GMAIL.COM</div>
       </div>
-      <p class="producer-tag">انتاج قناة DIY GOLD DETECTOR</p>
-    </header>
+      <button type="button" id="logoutBtn" class="btn-mini hidden">خروج</button>
+    </div>
+  </header>
 
-    <!-- شاشة الدخول (تظهر فقط إذا قمت بإنشاء رقم سري وتخزينه) -->
-    <section id="loginPanel" class="admin-box hidden">
+  <main class="admin-shell">
+    <section id="loginPanel" class="admin-box">
+      <h2 style="margin:0;font-size:.95rem;">دخول المالك</h2>
       <label class="field-col">
-        <span>الرقم السري للوحة الإدارة</span>
-        <input type="password" id="adminKeyInput" class="input-dark ltr-num" placeholder="أدخل الرقم السري" autocomplete="current-password" />
+        <span>البريد الإلكتروني</span>
+        <input type="email" id="adminEmailInput" class="input-dark" autocomplete="username" placeholder="البريد المعتمد" />
+      </label>
+      <label class="field-col" id="loginPasswordWrap">
+        <span>كلمة المرور</span>
+        <input type="password" id="adminKeyInput" class="input-dark" autocomplete="current-password" placeholder="كلمة مرور المالك" />
       </label>
       <button type="button" id="loginBtn" class="btn-primary full-w">دخول إلى لوحة الإدارة</button>
       <div id="loginMsg" class="status-note"></div>
+      <div id="protectionStateNote" class="status-note status-warning"></div>
     </section>
 
-    <!-- محتوى اللوحة -->
-    <section id="dashboardPanel" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
-      <!-- إدارة الرقم السري من داخل اللوحة -->
-      <div class="admin-box">
-        <div class="metric-line">
-          <span>حالة حماية اللوحة:</span>
-          <strong id="lockStateLabel" class="class-positive">مفتوحة (بدون رقم سري)</strong>
-        </div>
-        <div class="btn-pair">
-          <input type="password" id="newPasscodeInput" class="input-dark ltr-num" placeholder="اكتب رقماً سرياً جديداً" />
-          <button type="button" id="savePasscodeBtn" class="btn-primary" style="flex:0 0 110px;">حفظ القفل</button>
-        </div>
-        <button type="button" id="clearPasscodeBtn" class="btn-sub hidden">إلغاء الرقم السري (فتح بدون قفل)</button>
+    <section id="dashboardPanel" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+      <section class="admin-box">
+        <h2 style="margin:0;font-size:.95rem;">حماية لوحة الإدارة</h2>
+        <div class="status-note" id="protectionSummary"></div>
+        <label class="toggle-row">
+          <input type="checkbox" id="protectionEnabledToggle" />
+          <span>تفعيل طلب كلمة المرور عند الدخول</span>
+        </label>
+        <label class="field-col">
+          <span>تعيين كلمة مرور أو تحديثها (6 أحرف/أرقام على الأقل)</span>
+          <input type="password" id="newPasscodeInput" class="input-dark" autocomplete="new-password" placeholder="كلمة مرور جديدة" />
+        </label>
+        <button type="button" id="savePasscodeBtn" class="btn-primary full-w">حفظ كلمة المرور</button>
         <div id="passcodeStatus" class="status-note"></div>
-      </div>
+        <div class="status-note status-warning">عند إيقاف الحماية، يكفي إدخال البريد المسموح به ومعرفة رابط الإدارة. كلمة المرور المحفوظة لا تُحذف.</div>
+      </section>
 
-      <div class="admin-tabs">
-        <button type="button" id="tabAnnouncement" class="tab-active">الرسالة المنبثقة</button>
+      <nav class="admin-tabs">
+        <button type="button" id="tabAnnouncement" class="tab-active">الرسائل</button>
         <button type="button" id="tabStats">الإحصاءات</button>
-        <button type="button" id="tabGemini">التعديل عبر Gemini</button>
-      </div>
+        <button type="button" id="tabGemini">أداة Gemini</button>
+      </nav>
 
-      <!-- تبويب 1: الرسالة المنبثقة -->
-      <div id="panelAnnouncement" class="admin-box">
+      <section id="panelAnnouncement" class="admin-box">
+        <h2 style="margin:0;font-size:.95rem;">رسالة المستخدمين</h2>
         <label class="toggle-row">
           <input type="checkbox" id="msgEnabled" />
-          <span>تفعيل ظهور الرسالة العائمة للزوار</span>
+          <span>نشر الرسالة للمستخدمين</span>
         </label>
         <label class="field-col">
-          <span>معرّف الرسالة (عند تغييره تظهر للزوار الذين أغلقوا السابقة)</span>
-          <input type="text" id="msgId" class="input-dark ltr-num" placeholder="مثال: msg-2026-12-10" />
+          <span>معرّف الرسالة</span>
+          <input type="text" id="msgId" class="input-dark" placeholder="مثال: msg-2026-12-22" />
         </label>
         <label class="field-col">
-          <span>نص الرسالة</span>
-          <textarea id="msgText" class="textarea-dark" placeholder="اكتب نص الرسالة الظاهرة أسفل الشاشة"></textarea>
+          <span>النص</span>
+          <textarea id="msgText" class="textarea-dark" placeholder="اكتب رسالة قصيرة للمستخدمين"></textarea>
         </label>
         <label class="field-col">
-          <span>رابط صورة مصغرة (اختياري)</span>
-          <input type="url" id="msgThumb" class="input-dark ltr-num" placeholder="https://..." />
+          <span>رابط الصورة (HTTPS فقط)</span>
+          <input type="url" id="msgThumb" class="input-dark" placeholder="https://..." />
         </label>
         <label class="field-col">
-          <span>رابط يوتيوب أو موقع (اختياري)</span>
-          <input type="url" id="msgUrl" class="input-dark ltr-num" placeholder="https://youtube.com/..." />
+          <span>الرابط الذي يفتح عند ضغط المستخدم</span>
+          <input type="url" id="msgUrl" class="input-dark" placeholder="https://..." />
         </label>
-        <button type="button" id="saveAnnouncementBtn" class="btn-primary full-w">حفظ الرسالة في ANNOUNCEMENTS_KV</button>
+        <button type="button" id="saveAnnouncementBtn" class="btn-primary full-w">حفظ ونشر الرسالة</button>
         <div id="announcementStatus" class="status-note"></div>
-      </div>
+        <div class="status-note">تظهر الرسالة عند فتح التطبيق أو عودة الاتصال أثناء بقائه مفتوحاً. لا يستطيع المتصفح فتح رابط خارجي تلقائياً دون ضغط المستخدم.</div>
+      </section>
 
-      <!-- تبويب 2: الإحصاءات -->
-      <div id="panelStats" class="admin-box hidden">
+      <section id="panelStats" class="admin-box hidden">
+        <h2 style="margin:0;font-size:.95rem;">إحصاءات الاستخدام</h2>
         <div class="stats-grid">
-          <div class="stat-card"><span>1. فتح التطبيق</span><strong class="ltr-num" id="statAppOpen">0</strong></div>
-          <div class="stat-card"><span>2. تثبيت التطبيق</span><strong class="ltr-num" id="statAppInstalled">0</strong></div>
-          <div class="stat-card"><span>3. بدء القياس</span><strong class="ltr-num" id="statMeasureStart">0</strong></div>
-          <div class="stat-card"><span>4. نقر قناة يوتيوب</span><strong class="ltr-num" id="statYtClick">0</strong></div>
+          <div class="stat-card"><span>مرات فتح التطبيق</span><strong id="statAppOpen">0</strong></div>
+          <div class="stat-card"><span>التثبيتات المرصودة</span><strong id="statAppInstalled">0</strong></div>
+          <div class="stat-card"><span>بدء التحليل الفعلي</span><strong id="statMeasureStart">0</strong></div>
+          <div class="stat-card"><span>نقرات الروابط</span><strong id="statYtClick">0</strong></div>
         </div>
-        <div class="small-meta ltr-num" id="statBreakdown">أصلي: 0 | مرئي: 0 | تتبع: 0</div>
+        <div class="status-note" id="statBreakdown"></div>
         <button type="button" id="refreshStatsBtn" class="btn-sub full-w">تحديث الإحصاءات</button>
-      </div>
+        <div class="status-note">التثبيتات تعتمد على ما يبلّغ عنه المتصفح، لذلك قد لا تشمل كل منصات الهواتف. مرات الفتح لا تعني عدد الأشخاص الفريدين.</div>
+      </section>
 
-      <!-- تبويب 3: التعديل عبر Gemini -->
-      <div id="panelGemini" class="admin-box hidden">
+      <section id="panelGemini" class="admin-box hidden">
+        <h2 style="margin:0;font-size:.95rem;">المساعدة في تعديل ملفات المشروع</h2>
         <label class="field-col">
-          <span>مسار الملف في المستودع (مثال: www/app.js)</span>
-          <input type="text" id="geminiFilePath" class="input-dark ltr-num" placeholder="www/app.js" />
+          <span>مسار الملف (اختياري)</span>
+          <input type="text" id="geminiFilePath" class="input-dark" placeholder="www/app.js" />
         </label>
         <label class="toggle-row">
           <input type="checkbox" id="geminiAutoFind" checked />
-          <span>البحث التلقائي عن الملف المناسب عند ترك المسار فارغاً أو تقريبياً</span>
+          <span>البحث التلقائي عن الملف المناسب</span>
         </label>
         <label class="field-col">
-          <span>وصف التعديل أو الدردشة مع Gemini</span>
-          <textarea id="geminiPrompt" class="textarea-dark" placeholder="صف التعديل المطلوب بوضوح أو اسأل استفساراً برمجياً..."></textarea>
+          <span>وصف المطلوب</span>
+          <textarea id="geminiPrompt" class="textarea-dark" placeholder="صف التعديل أو السؤال البرمجي"></textarea>
         </label>
-        <button type="button" id="askGeminiBtn" class="btn-primary full-w">إرسال إلى Gemini وتوليد المسودة</button>
+        <button type="button" id="askGeminiBtn" class="btn-primary full-w">إعداد مسودة</button>
         <div id="geminiQuestionBox" class="error-banner hidden"></div>
         <div id="geminiStatus" class="status-note"></div>
-
-        <div id="draftPreviewWrap" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
-          <div class="small-meta ltr-num">الملف المستهدف: <b id="draftTargetPath"></b></div>
-          <div class="small-meta">الكود المقترح للمقارنة والمراجعة:</div>
+        <div id="draftPreviewWrap" class="hidden" style="display:flex;flex-direction:column;gap:7px;">
+          <div class="status-note">الملف: <b id="draftTargetPath"></b></div>
           <pre id="draftCodeView" class="code-diff"></pre>
-          <div class="btn-pair">
-            <button type="button" id="approvePushBtn" class="btn-primary">اعتماد ورفع إلى GitHub</button>
-            <button type="button" id="discardDraftBtn" class="btn-sub">إلغاء المسودة</button>
+          <div class="draft-actions">
+            <button type="button" id="approvePushBtn" class="btn-primary">اعتماد المسودة ورفعها</button>
+            <button type="button" id="discardDraftBtn" class="btn-sub">إلغاء</button>
           </div>
         </div>
-      </div>
+      </section>
     </section>
   </main>
 
