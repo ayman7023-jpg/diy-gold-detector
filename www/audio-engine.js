@@ -487,8 +487,11 @@ class AudioFrequencyEngine {
 
     const minHz = Math.max(this.effectiveMinHz, this.sampleRate / N);
     const maxHz = Math.min(this.effectiveMaxHz, this.nyquist * 0.98);
-    const minBin = Math.max(1, Math.ceil((minHz * N) / this.sampleRate));
-    const maxBin = Math.min((N >> 1) - 1, Math.floor((maxHz * N) / this.sampleRate));
+    // Include two guard bins around the configured band so a real tone close
+    // to a band edge can still be interpolated. The interpolated result is
+    // checked against minHz/maxHz below before it can be accepted.
+    const minBin = Math.max(1, Math.floor((minHz * N) / this.sampleRate) - 2);
+    const maxBin = Math.min((N >> 1) - 1, Math.ceil((maxHz * N) / this.sampleRate) + 2);
 
     if (minBin >= maxBin) {
       return this._invalidResult('invalid_frequency_band', {
