@@ -728,12 +728,12 @@
       state.holdCounter = 0;
       frequencyEnv.capture(activeFreq, nowMs);
       syncFreqEnvButtonUI();
-    } else if (state.lastValidFreq !== null && state.holdCounter < state.maxHoldUpdates) {
-      state.holdCounter++;
-      activeFreq = state.lastValidFreq;
     } else {
+      // Never present a stale frequency as if it were still being measured.
       state.lastValidFreq = null;
       state.holdCounter = 0;
+      frequencyEnv.reset();
+      syncFreqEnvButtonUI();
     }
 
     if (activeFreq === null) {
