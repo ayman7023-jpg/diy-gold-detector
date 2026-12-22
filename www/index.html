@@ -77,7 +77,8 @@
     <!-- HUD العلوي والسفلي لكل نظام -->
     <section id="hudTopClassic" class="hud-card">
       <div class="hud-row">
-        <div><small>التردد</small><strong id="classicFreq">--</strong></div>
+        <div><small>التردد الحالي</small><strong id="classicFreq">--</strong></div>
+        <div><small>التردد المرجعي</small><strong id="classicReference">--</strong></div>
         <div><small>الفرق Δf</small><strong id="classicDiff">--</strong></div>
         <div><small>الحالة</small><strong id="classicState">متوقف</strong></div>
         <span id="classicClass" class="class-tag">متوقف</span>
@@ -87,8 +88,10 @@
 
     <section id="hudTopVisual" class="hud-card hidden">
       <div class="hud-row">
+        <div><small>التردد الحالي</small><strong id="visCurrentFreq">--</strong></div>
+        <div><small>التردد المرجعي</small><strong id="visReferenceFreq">--</strong></div>
         <div><small>الفرق Δf</small><strong id="visDiff">--</strong></div>
-        <div><small>القوة</small><strong id="visStrength">0%</strong></div>
+        <div><small>الحساسية</small><strong id="visStrength">0%</strong></div>
         <div><small>العمق</small><strong id="visDepth">--</strong></div>
         <span id="visClass" class="class-tag">متوقف</span>
       </div>
@@ -96,8 +99,9 @@
 
     <section id="hudTopTracking" class="hud-card hidden">
       <div class="hud-row">
-        <div><small>التردد</small><strong id="trackFreq">--</strong></div>
-        <div><small>القفزة</small><strong id="trackDiff">--</strong></div>
+        <div><small>التردد الحالي</small><strong id="trackFreq">--</strong></div>
+        <div><small>التردد المرجعي</small><strong id="trackReferenceFreq">--</strong></div>
+        <div><small>الفرق Δf</small><strong id="trackDiff">--</strong></div>
         <span id="trackClass" class="class-tag">متوقف</span>
       </div>
       <div class="meter-track"><div id="trackDiffBar" class="meter-bar"></div></div>
@@ -116,6 +120,7 @@
 
     <section id="hudBottomTracking" class="actions-bar hidden">
       <button id="toggleTrackingBtn" type="button" class="primary-btn">تشغيل</button>
+      <button id="zeroTrackingBtn" type="button" class="secondary-btn" disabled>تعيين المرجع</button>
     </section>
 
     <!-- لوحة التحكم والإعدادات -->
@@ -123,10 +128,10 @@
       <h2>إعدادات القياس</h2>
       <div class="grid-2">
         <label>السماحية: <span id="tolValText">0.50 Hz</span>
-          <input id="tolSlider" type="range" min="0" max="50" step="0.1" value="0.5" />
+          <input id="tolSlider" type="range" min="0" max="250" step="0.1" value="0.5" />
         </label>
-        <label>المدى: <span id="spanValText">50 Hz</span>
-          <input id="spanSlider" type="range" min="1" max="1000" step="1" value="50" />
+        <label>الحساسية (مقياس المؤشر): <span id="spanValText">50 Hz</span>
+          <input id="spanSlider" type="range" min="0" max="250" step="1" value="50" />
         </label>
         <label>التنعيم: <span id="smoothValText">0.30</span>
           <input id="smoothSlider" type="range" min="0.05" max="1" step="0.05" value="0.3" />
@@ -141,12 +146,12 @@
     <section class="panel-card">
       <h2>إعدادات التتبع والنطاق والبلوتوث</h2>
       <div class="grid-2">
-        <label>سماحية التتبع: <span id="trackTolLabel">0.500 Hz</span>
-          <input id="trackTolSlider" type="range" min="0" max="50" step="0.05" value="0.5" />
-          <input id="trackTolInput" type="number" min="0" max="50" step="0.05" value="0.500" />
+        <label>سماحية القياس المشتركة: <span id="trackTolLabel">0.50 Hz</span>
+          <input id="trackTolSlider" type="range" min="0" max="250" step="0.1" value="0.5" />
+          <input id="trackTolInput" type="number" min="0" max="250" step="0.1" value="0.50" />
         </label>
-        <label>مدى التتبع: <span id="trackSpanLabel">50 Hz</span>
-          <input id="trackSpanSlider" type="range" min="1" max="1000" step="1" value="50" />
+        <label>حساسية المؤشر المشتركة: <span id="trackSpanLabel">50 Hz</span>
+          <input id="trackSpanSlider" type="range" min="0" max="250" step="1" value="50" />
         </label>
       </div>
 
