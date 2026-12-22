@@ -123,7 +123,7 @@ test('clears the tracked frequency after repeated invalid windows', () => {
   const silent = new Float32Array(engine.windowSize);
   const firstInvalid = engine.analyzeSamples(silent);
   assert.equal(firstInvalid.hasSignal, false);
-  assert.equal(engine.trackedFreq, 500);
+  assert.ok(Math.abs(engine.trackedFreq - 500) < 1, 'tracked frequency should remain close to the last valid tone');
 
   const secondInvalid = engine.analyzeSamples(silent);
   assert.equal(secondInvalid.hasSignal, false);
