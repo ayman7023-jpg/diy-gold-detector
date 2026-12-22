@@ -5,6 +5,106 @@ const PROTECTED_EXACT = new Set([
   'www/admin.js'
 ]);
 
+
+const ADMIN_EMAIL = 'ayman7023@gmail.com';
+const ADMIN_PASSWORD_HASH_KEY = 'admin_passcode_hash_v1';
+const ADMIN_PASSWORD_ENABLED_KEY = 'admin_password_enabled_v1';
+const ADMIN_SEEN_STATS_KEY = 'stats_seen_ids_v2';
+const PUBLIC_STAT_TYPES = new Set(['app_open', 'app_installed', 'measure_start', 'youtube_click']);
+
+function getAdminEmail(request, body = {}) {
+  return String(request.headers.get('X-Admin-Email') || body.email || '').trim().toLowerCase();
+}
+
+function getSuppliedAdminPassword(request) {
+  const customKey = request.headers.get('X-Admin-Key') || '';
+  const authHeader = request.headers.get('Authorization') || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  return String(customKey || bearer).trim();
+}
+
+async function hashAdminPassword(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}
+
+async function getAdminPasswordConfig(env) {
+  const kv = env && env.ANNOUNCEMENTS_KV;
+  if (!kv) return { enabled: false, hasPassword: false, hash: '' };
+
+  let hash = await kv.get(ADMIN_PASSWORD_HASH_KEY);
+  if (!hash) {
+    // One-time migration for an older passcode stored by the previous admin panel.
+    const legacy = await kv.get('admin_passcode') || await kv.get('admin_passcode_v1');
+    if (legacy) {
+      hash = await hashAdminPassword(legacy);
+      await kv.put(ADMIN_PASSWORD_HASH_KEY, hash);
+    }
+  }
+  const enabledValue = await kv.get(ADMIN_PASSWORD_ENABLED_KEY);
+  return {
+    enabled: enabledValue === 'true',
+    hasPassword: Boolean(hash),
+    hash: hash || ''
+  };
+}
+
+async function authenticateAdmin(request, env, body = {}) {
+  if (getAdminEmail(request, body) !== ADMIN_EMAIL) {
+    return { ok: false, reason: 'owner_email', enabled: false, hasPassword: false };
+  }
+  const config = await getAdminPasswordConfig(env);
+  if (!config.enabled) {
+    return { ok: true, enabled: false, hasPassword: config.hasPassword };
+  }
+  if (!config.hash) {
+    return { ok: false, reason: 'password_not_set', enabled: true, hasPassword: false };
+  }
+  const provided = getSuppliedAdminPassword(request);
+  if (!provided) {
+    return { ok: false, reason: 'password_required', enabled: true, hasPassword: true };
+  }
+  const providedHash = await hashAdminPassword(provided);
+  return {
+    ok: constantTimeEqual(providedHash, config.hash),
+    reason: 'password_invalid',
+    enabled: true,
+    hasPassword: true
+  };
+}
+
+function safeExternalUrl(value, requireHttps = false) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    const allowed = requireHttps
+      ? url.protocol === 'https:'
+      : url.protocol === 'https:' || url.protocol === 'http:';
+    return allowed ? url.href : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function defaultStats() {
+  return {
+    app_open: 0,
+    app_installed: 0,
+    measure_start: 0,
+    youtube_click: 0,
+    by_mode: { off: 0, camera: 0, '3d': 0 }
+  };
+}
+
 function isProtectedPath(filePath) {
   const clean = String(filePath || '').replace(/^\/+/, '').trim();
   if (!clean) return true;
@@ -150,105 +250,182 @@ async function callGeminiDraft(env, filePath, originalContent, prompt) {
   throw new Error(`فشل طلب Gemini ${lastErrorText || '(404)'}`);
 }
 
+
 async function handleAnnouncement(request, env) {
   const kv = env && env.ANNOUNCEMENTS_KV;
   if (request.method === 'GET') {
     const raw = kv ? await kv.get('announcement_data') : null;
-    return Response.json(raw ? JSON.parse(raw) : { enabled: false, id: '', text: '', imageUrl: '', url: '' });
+    return Response.json(raw ? JSON.parse(raw) : {
+      enabled: false, id: '', text: '', imageUrl: '', url: ''
+    });
   }
-  if (request.method === 'POST') {
-    const body = await request.json().catch(() => ({}));
-    const payload = {
-      enabled: Boolean(body.enabled),
-      id: String(body.id || `msg-${Date.now()}`),
-      text: String(body.text || ''),
-      imageUrl: String(body.imageUrl || ''),
-      url: String(body.url || ''),
-      updatedAt: new Date().toISOString()
-    };
-    if (kv) await kv.put('announcement_data', JSON.stringify(payload));
-    return Response.json({ ok: true, data: payload });
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
-  return Response.json({ error: 'Method not allowed' }, { status: 405 });
-}
 
-function applyStatItem(base, item) {
-  if (!item || typeof item !== 'object') return;
-  const eventName = item.type || item.event;
-  const mode = (item.meta && item.meta.system) || (item.meta && item.meta.mode) || item.mode;
+  const auth = await authenticateAdmin(request, env);
+  if (!auth.ok) return Response.json({ error: 'غير مصرح بإدارة الرسائل.' }, { status: 401 });
+  if (!kv) return Response.json({ error: 'ANNOUNCEMENTS_KV غير متاح.' }, { status: 500 });
 
-  if (eventName) {
-    base[eventName] = Number(base[eventName] || 0) + 1;
+  const body = await request.json().catch(() => ({}));
+  const url = safeExternalUrl(body.url, false);
+  const imageUrl = safeExternalUrl(body.imageUrl, true);
+  if (url === null || imageUrl === null) {
+    return Response.json({ error: 'يجب أن تكون الروابط http/https، والصور https.' }, { status: 400 });
   }
-  if (mode && ['classic', 'visual', 'tracking'].includes(mode)) {
-    base.by_mode[mode] = Number(base.by_mode[mode] || 0) + 1;
-  }
+
+  const payload = {
+    enabled: Boolean(body.enabled),
+    id: String(body.id || ('msg-' + Date.now())).trim().slice(0, 100),
+    text: String(body.text || '').trim().slice(0, 2000),
+    imageUrl,
+    url,
+    updatedAt: new Date().toISOString()
+  };
+  await kv.put('announcement_data', JSON.stringify(payload));
+  return Response.json({ ok: true, data: payload });
 }
 
 async function handleStats(request, env) {
   const kv = env && env.ANNOUNCEMENTS_KV;
+  if (!kv) {
+    return request.method === 'POST'
+      ? Response.json({ error: 'ANNOUNCEMENTS_KV غير متاح.' }, { status: 500 })
+      : Response.json(defaultStats());
+  }
+
   if (request.method === 'GET') {
-    const raw = kv ? await kv.get('stats_data') : null;
-    const base = raw ? JSON.parse(raw) : {};
-    return Response.json({
-      app_open: Number(base.app_open || 0),
-      app_installed: Number(base.app_installed || 0),
-      measure_start: Number(base.measure_start || 0),
-      youtube_click: Number(base.youtube_click || 0),
-      by_mode: {
-        classic: Number(base.by_mode?.classic || 0),
-        visual: Number(base.by_mode?.visual || 0),
-        tracking: Number(base.by_mode?.tracking || 0)
-      }
-    });
-  }
-  if (request.method === 'POST') {
-    const body = await request.json().catch(() => ({}));
-    const raw = kv ? await kv.get('stats_data') : null;
-    const base = raw ? JSON.parse(raw) : {};
-    base.by_mode = base.by_mode || { classic: 0, visual: 0, tracking: 0 };
+    const auth = await authenticateAdmin(request, env);
+    if (!auth.ok) return Response.json({ error: 'غير مصرح بعرض الإحصاءات.' }, { status: 401 });
 
-    if (Array.isArray(body.events)) {
-      for (const ev of body.events) {
-        applyStatItem(base, ev);
-      }
-    } else {
-      applyStatItem(base, body);
+    const raw = await kv.get('stats_data');
+    let stats = defaultStats();
+    if (raw) {
+      try {
+        const saved = JSON.parse(raw);
+        stats = {
+          ...stats,
+          app_open: Number(saved.app_open) || 0,
+          app_installed: Number(saved.app_installed) || 0,
+          measure_start: Number(saved.measure_start) || 0,
+          youtube_click: Number(saved.youtube_click) || 0,
+          by_mode: {
+            off: Number(saved.by_mode && saved.by_mode.off) || 0,
+            camera: Number(saved.by_mode && saved.by_mode.camera) || 0,
+            '3d': Number(saved.by_mode && saved.by_mode['3d']) || 0
+          }
+        };
+      } catch (_) {}
     }
-
-    if (kv) await kv.put('stats_data', JSON.stringify(base));
-    return Response.json({ ok: true, data: base });
+    return Response.json(stats);
   }
-  return Response.json({ error: 'Method not allowed' }, { status: 405 });
+
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  }
+
+  // This endpoint is intentionally public for aggregate telemetry. Only a fixed
+  // event allowlist is accepted; it never accepts arbitrary counter names.
+  const body = await request.json().catch(() => ({}));
+  const incoming = Array.isArray(body.events) ? body.events.slice(0, 100) : [body];
+  const rawStats = await kv.get('stats_data');
+  let stats = defaultStats();
+  if (rawStats) {
+    try {
+      const saved = JSON.parse(rawStats);
+      stats = { ...stats, ...saved, by_mode: { ...stats.by_mode, ...(saved.by_mode || {}) } };
+    } catch (_) {}
+  }
+
+  const rawSeen = await kv.get(ADMIN_SEEN_STATS_KEY);
+  let seen = [];
+  if (rawSeen) {
+    try { seen = JSON.parse(rawSeen); } catch (_) { seen = []; }
+  }
+  const seenSet = new Set(Array.isArray(seen) ? seen : []);
+
+  for (const event of incoming) {
+    if (!event || typeof event !== 'object' || !PUBLIC_STAT_TYPES.has(event.type)) continue;
+    const id = String(event.id || '').trim().slice(0, 128);
+    if (!id || seenSet.has(id)) continue;
+    seenSet.add(id);
+
+    stats[event.type] = (Number(stats[event.type]) || 0) + 1;
+    if (event.type === 'measure_start') {
+      const mode = String((event.meta && event.meta.cameraMode) || 'off');
+      if (['off', 'camera', '3d'].includes(mode)) {
+        stats.by_mode[mode] = (Number(stats.by_mode[mode]) || 0) + 1;
+      }
+    }
+  }
+
+  const trimmedSeen = Array.from(seenSet).slice(-1000);
+  await kv.put('stats_data', JSON.stringify(stats));
+  await kv.put(ADMIN_SEEN_STATS_KEY, JSON.stringify(trimmedSeen));
+  return Response.json({ ok: true });
 }
 
 async function handleAdminAuth(request, env) {
-  const kv = env && env.ANNOUNCEMENTS_KV;
   if (request.method === 'GET') {
-    const passcode = kv ? await kv.get('admin_passcode') : null;
-    const authHeader = request.headers.get('Authorization') || '';
-    const customKey = request.headers.get('X-Admin-Key') || '';
-    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const provided = (customKey || bearerToken).trim();
-    const authenticated = !passcode || provided === passcode;
-    return Response.json({ hasPasscode: Boolean(passcode), authenticated });
+    const auth = await authenticateAdmin(request, env);
+    const config = await getAdminPasswordConfig(env);
+    return Response.json({
+      authenticated: auth.ok,
+      passwordEnabled: config.enabled,
+      hasPassword: config.hasPassword,
+      ownerEmail: ADMIN_EMAIL
+    });
   }
-  if (request.method === 'POST') {
-    const body = await request.json().catch(() => ({}));
-    const nextCode = String(body.passcode ?? '').trim();
-    if (kv) {
-      if (nextCode) await kv.put('admin_passcode', nextCode);
-      else await kv.delete('admin_passcode');
+
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const auth = await authenticateAdmin(request, env, body);
+  if (!auth.ok) {
+    return Response.json({
+      error: auth.reason === 'password_required'
+        ? 'أدخل كلمة مرور المالك.'
+        : auth.reason === 'password_not_set'
+          ? 'يجب تعيين كلمة المرور أولاً.'
+          : 'بيانات دخول المالك غير صحيحة.'
+    }, { status: 401 });
+  }
+
+  const kv = env && env.ANNOUNCEMENTS_KV;
+  if (!kv) return Response.json({ error: 'ANNOUNCEMENTS_KV غير متاح.' }, { status: 500 });
+
+  if (body.action === 'set_password') {
+    const nextPassword = String(body.newPasscode || '');
+    if (nextPassword.length < 6) {
+      return Response.json({ error: 'كلمة المرور يجب أن تتكون من 6 أحرف أو أرقام على الأقل.' }, { status: 400 });
     }
-    return Response.json({ ok: true, hasPasscode: Boolean(nextCode) });
+    const hash = await hashAdminPassword(nextPassword);
+    await kv.put(ADMIN_PASSWORD_HASH_KEY, hash);
+    return Response.json({ ok: true, hasPassword: true });
   }
-  return Response.json({ error: 'Method not allowed' }, { status: 405 });
+
+  if (body.action === 'set_protection') {
+    const enabled = Boolean(body.enabled);
+    const config = await getAdminPasswordConfig(env);
+    if (enabled && !config.hasPassword) {
+      return Response.json({ error: 'عيّن كلمة مرور أولاً قبل تفعيل الحماية.' }, { status: 400 });
+    }
+    // Disabling protection changes only the toggle; the password hash is retained.
+    await kv.put(ADMIN_PASSWORD_ENABLED_KEY, enabled ? 'true' : 'false');
+    return Response.json({ ok: true, passwordEnabled: enabled, hasPassword: config.hasPassword });
+  }
+
+  return Response.json({ error: 'طلب إدارة غير معروف.' }, { status: 400 });
 }
 
 async function handleGeminiEdit(request, env) {
   if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
   try {
     const body = await request.json().catch(() => ({}));
+    const auth = await authenticateAdmin(request, env, body);
+    if (!auth.ok) return Response.json({ error: 'غير مصرح باستخدام أدوات التعديل.' }, { status: 401 });
     if (body.action === 'commit') {
       const draft = body.draft;
       if (!draft || !draft.path || typeof draft.proposedContent !== 'string') {
@@ -289,6 +466,15 @@ async function handleGeminiEdit(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname === '/admin' || url.pathname === '/admin/' ||
+        url.pathname === '/owner-stats' || url.pathname === '/owner-stats/') {
+      url.pathname = '/admin.html';
+      return env && env.ASSETS
+        ? env.ASSETS.fetch(new Request(url.toString(), request))
+        : new Response('Not Found', { status: 404 });
+    }
+
     if (url.pathname === '/api/announcement' || url.pathname === '/api/announcements') {
       return handleAnnouncement(request, env);
     }
