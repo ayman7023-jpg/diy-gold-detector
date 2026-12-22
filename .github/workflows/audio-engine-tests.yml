@@ -19,5 +19,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check www/audio-engine.js
+          node --check www/app.js
       - name: Run synthetic DSP tests
         run: node --test tests/audio-engine.test.cjs
