@@ -475,9 +475,10 @@ export default {
 
     if (url.pathname === '/admin' || url.pathname === '/admin/' ||
         url.pathname === '/owner-stats' || url.pathname === '/owner-stats/') {
+      if (request.method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
       url.pathname = '/admin.html';
       return env && env.ASSETS
-        ? env.ASSETS.fetch(new Request(url.toString(), request))
+        ? env.ASSETS.fetch(new Request(url.toString(), { headers: request.headers }))
         : new Response('Not Found', { status: 404 });
     }
 
