@@ -432,8 +432,11 @@ class AudioFrequencyEngine {
   _invalidResult(reason, details = {}) {
     this.invalidWindows++;
     if (this.invalidWindows >= 2) this.trackedFreq = null;
-    this.jumpCandidate = null;
-    this.jumpCandidateCount = 0;
+    // Keep a candidate alive while consecutive frames confirm a large real step.
+    if (reason !== 'reacquiring') {
+      this.jumpCandidate = null;
+      this.jumpCandidateCount = 0;
+    }
 
     return {
       hasSignal: false,
