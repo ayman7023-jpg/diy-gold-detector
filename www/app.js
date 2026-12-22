@@ -9,12 +9,10 @@
     mode: 'classic', // 'classic' | 'visual' | 'tracking'
     isRunning: false,
     referenceFreq: null,
-    smoothedDiff: 0,
     lastValidFreq: null,
     // إعدادات النظام الأول والثاني
     toleranceHz: 0.5,
     spanHz: 50,
-    smoothing: 0.3,
     soundEnabled: false,
     vibrationEnabled: false,
 
@@ -62,13 +60,12 @@
       const saved = JSON.parse(raw);
       if (typeof saved.toleranceHz === 'number') state.toleranceHz = clamp(saved.toleranceHz, 0, 250);
       if (typeof saved.spanHz === 'number') state.spanHz = clamp(saved.spanHz, 0, 250);
-      if (typeof saved.smoothing === 'number') state.smoothing = clamp(saved.smoothing, 0.05, 1);
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
       if (saved.band && typeof saved.band === 'object') {
         state.band.enabled = Boolean(saved.band.enabled);
         state.band.minHz = Math.max(0.1, Number(saved.band.minHz) || 14500);
-        state.band.maxHz = Math.max(state.band.minHz + 1, Number(saved.band.maxHz) || 15000);
+        state.band.maxHz = Math.max(state.band.minHz + 0.1, Number(saved.band.maxHz) || 15000);
       }
 
       if (saved.bt && typeof saved.bt === 'object') {
@@ -95,7 +92,6 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         toleranceHz: state.toleranceHz,
         spanHz: state.spanHz,
-        smoothing: state.smoothing,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
         band: state.band,
@@ -331,8 +327,6 @@
     if ($('spanSlider')) $('spanSlider').value = state.spanHz;
     if ($('spanValText')) $('spanValText').textContent = `${Math.round(state.spanHz)} Hz`;
 
-    if ($('smoothSlider')) $('smoothSlider').value = state.smoothing;
-    if ($('smoothValText')) $('smoothValText').textContent = state.smoothing.toFixed(2);
 
     if ($('soundToggle1')) $('soundToggle1').checked = state.soundEnabled;
     if ($('soundToggle3')) $('soundToggle3').checked = state.soundEnabled;
@@ -447,7 +441,6 @@
     if (newMode === state.mode) return;
     stopSession();
     state.mode = newMode;
-    state.smoothedDiff = 0;
     state.lastValidFreq = null;
             resetVisualIndicators(true);
     updateModeUI();
@@ -475,7 +468,6 @@
     }
 
     state.isRunning = true;
-    state.smoothedDiff = 0;
     state.lastValidFreq = null;
             resetVisualIndicators(true);
     updateModeUI();
@@ -576,7 +568,6 @@
     if (rawFreq === null) {
       // An invalid frame must never be displayed as a live measurement.
       state.lastValidFreq = null;
-      state.smoothedDiff = 0;
         
       if ($('classicFreq')) $('classicFreq').textContent = '--';
       if ($('classicReference')) $('classicReference').textContent =
@@ -660,15 +651,12 @@
     const signedDiff = rawFreq - state.referenceFreq;
     const absDiff = Math.abs(signedDiff);
     const isBalanced = absDiff <= state.toleranceHz;
-    const sensitivityScale = Math.max(1, state.spanHz);
-    const strengthPct = clamp((absDiff / sensitivityScale) * 100, 0, 100);
+    const visualSensitivity = clamp(state.spanHz / 250, 0, 1);
+    const visualDiff = signedDiff * visualSensitivity;
+    const visualAbsDiff = Math.abs(visualDiff);
+    const strengthPct = clamp((visualAbsDiff / 250) * 100, 0, 100);
 
     // Smoothing is presentation-only; the reported frequency and signed difference remain raw.
-    const alpha = clamp(state.smoothing, 0.05, 1);
-    state.smoothedDiff = state.smoothedDiff === 0
-      ? signedDiff
-      : state.smoothedDiff + alpha * (signedDiff - state.smoothedDiff);
-
     const toneType = isBalanced ? 'neutral' : signedDiff > 0 ? 'positive' : 'negative';
     const classLabel = isBalanced ? 'داخل السماحية'
       : signedDiff > 0 ? 'ارتفاع عن المرجع' : 'انخفاض عن المرجع';
@@ -701,8 +689,8 @@
     if ($('visDepth')) $('visDepth').textContent = '--';
 
     // Every display mode uses the same reference comparison and the same raw measurement.
-    updateClassicBar(state.smoothedDiff);
-    updateTrackingBar(state.smoothedDiff);
+    updateClassicBar(visualDiff);
+    updateTrackingBar(visualDiff);
 
     const isLocked = !isBalanced;
     if ($('lockBadge')) $('lockBadge').textContent = isLocked ? 'استجابة' : 'محايد';
@@ -714,7 +702,7 @@
       : toneType === 'negative' ? '#eab308' : '#38bdf8';
     if ($('domeShell')) $('domeShell').setAttribute('stroke', strokeColor);
     if ($('domeRing')) $('domeRing').setAttribute('stroke', strokeColor);
-    updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct);
+    updateVisualExtraIndicators(visualAbsDiff, isLocked, toneType, strengthPct);
 
     emitAlertToneWithBtRules(state.soundEnabled, signedDiff, 250, isBalanced);
     triggerVibrationIfNeeded(!isBalanced, clamp((absDiff / 250) * 100, 0, 100));
@@ -724,7 +712,7 @@
   function updateClassicBar(diffValue) {
     const bar = $('classicDiffBar');
     if (!bar) return;
-    const ratio = clamp(diffValue / Math.max(1, state.spanHz), -1, 1);
+    const ratio = clamp(diffValue / 250, -1, 1);
     const pct = Math.abs(ratio) * 50;
     bar.style.width = `${pct.toFixed(1)}%`;
     bar.style.left = ratio >= 0 ? '50%' : `${(50 - pct).toFixed(1)}%`;
@@ -734,7 +722,7 @@
   function updateTrackingBar(diffValue) {
     const bar = $('trackDiffBar');
     if (!bar) return;
-    const ratio = clamp(diffValue / Math.max(1, state.spanHz), -1, 1);
+    const ratio = clamp(diffValue / 250, -1, 1);
     const pct = Math.abs(ratio) * 50;
     bar.style.width = `${pct.toFixed(1)}%`;
     bar.style.left = ratio >= 0 ? '50%' : `${(50 - pct).toFixed(1)}%`;
@@ -744,7 +732,9 @@
   function updateToleranceZoneVisual() {
     const zone = $('tolZoneRect');
     if (!zone) return;
-    const ratio = clamp((state.toleranceHz * 2) / Math.max(1, state.spanHz * 2), 0.04, 0.9);
+    const ratio = state.toleranceHz === 0
+      ? 0
+      : clamp(state.toleranceHz / 250, 0, 0.9);
     const width = ratio * 100;
     zone.setAttribute('width', width.toFixed(1));
     zone.setAttribute('x', ((100 - width) / 2).toFixed(1));
@@ -776,7 +766,6 @@
   function zeroReference() {
     if (state.lastValidFreq === null) return;
     state.referenceFreq = state.lastValidFreq;
-    state.smoothedDiff = 0;
     resetVisualIndicators(false);
     handleAudioAnalysis({ hasSignal: true, frequency: state.lastValidFreq, reason: 'ok' });
   }
@@ -862,12 +851,6 @@
       saveSettings();
     });
 
-    $('smoothSlider')?.addEventListener('input', (e) => {
-      state.smoothing = clamp(Number(e.target.value) || 0.3, 0.05, 1);
-      syncControlsFromState(false);
-      saveSettings();
-    });
-
     const syncSound = (checked) => {
       state.soundEnabled = Boolean(checked);
       if (!state.soundEnabled) engine.silenceTone();
@@ -903,7 +886,7 @@
 
     $('applyBandBtn')?.addEventListener('click', () => {
       const minHz = Math.max(0.1, Number($('bandMinInput')?.value) || 14500);
-      const maxHz = Math.max(minHz + 1, Number($('bandMaxInput')?.value) || 15000);
+      const maxHz = Math.max(minHz + 0.1, Number($('bandMaxInput')?.value) || 15000);
       state.band = { enabled: Boolean($('bandEnabledInput')?.checked), minHz, maxHz };
       engine.setBandConfig(state.band);
       saveSettings();
