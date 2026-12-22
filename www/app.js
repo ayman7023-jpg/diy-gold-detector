@@ -310,19 +310,16 @@
   }
 
   function emitAlertToneWithBtRules(enabled, diffValue, spanValue, isBalanced) {
-    if (!enabled) {
+    // Silence is mandatory inside the tolerance window, regardless of output route.
+    if (!enabled || isBalanced) {
       engine.silenceTone();
       return;
     }
-    if (state.bt.enabled) {
-      if (isBalanced || !state.bt.externalSpeakerDiffAlert) {
-        engine.silenceTone();
-        return;
-      }
-      engine.playAlertTone(true, diffValue, spanValue, false);
+    if (state.bt.enabled && !state.bt.externalSpeakerDiffAlert) {
+      engine.silenceTone();
       return;
     }
-    engine.playAlertTone(true, diffValue, spanValue, isBalanced);
+    engine.playAlertTone(true, diffValue, spanValue, false);
   }
 
   function syncControlsFromState(applyBandToEngine = true) {
