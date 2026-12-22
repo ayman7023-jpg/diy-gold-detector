@@ -67,7 +67,7 @@
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
       if (saved.band && typeof saved.band === 'object') {
         state.band.enabled = Boolean(saved.band.enabled);
-        state.band.minHz = Math.max(1, Number(saved.band.minHz) || 14500);
+        state.band.minHz = Math.max(0.1, Number(saved.band.minHz) || 14500);
         state.band.maxHz = Math.max(state.band.minHz + 1, Number(saved.band.maxHz) || 15000);
       }
 
@@ -484,7 +484,7 @@
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
-    startCamera();
+    // Camera is opt-in and will not request permission when measurement starts.
 
     await engine.start(
       (analysis) => handleAudioAnalysis(analysis),
@@ -497,6 +497,7 @@
           setErrorMessage(errMsg || 'تعذر استقبال إشارة البلوتوث.');
           return;
         }
+        stopSession();
         setErrorMessage(errMsg);
       },
       { bluetooth: { ...state.bt } }
@@ -718,8 +719,8 @@
     if ($('domeRing')) $('domeRing').setAttribute('stroke', strokeColor);
     updateVisualExtraIndicators(absDiff, isLocked, toneType, strengthPct);
 
-    emitAlertToneWithBtRules(state.soundEnabled, signedDiff, sensitivityScale, isBalanced);
-    triggerVibrationIfNeeded(!isBalanced, strengthPct);
+    emitAlertToneWithBtRules(state.soundEnabled, signedDiff, 250, isBalanced);
+    triggerVibrationIfNeeded(!isBalanced, clamp((absDiff / 250) * 100, 0, 100));
     updateReferenceButtons();
   }
 
@@ -904,7 +905,7 @@
     });
 
     $('applyBandBtn')?.addEventListener('click', () => {
-      const minHz = Math.max(1, Number($('bandMinInput')?.value) || 14500);
+      const minHz = Math.max(0.1, Number($('bandMinInput')?.value) || 14500);
       const maxHz = Math.max(minHz + 1, Number($('bandMaxInput')?.value) || 15000);
       state.band = { enabled: Boolean($('bandEnabledInput')?.checked), minHz, maxHz };
       engine.setBandConfig(state.band);
