@@ -1,0 +1,23 @@
+name: Audio engine tests
+
+on:
+  push:
+    branches:
+      - main
+      - feature/spec-aligned-rebuild
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test-audio-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run synthetic DSP tests
+        run: node --test tests/audio-engine.test.cjs
