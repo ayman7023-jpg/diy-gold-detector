@@ -346,14 +346,10 @@
     $('toggleMeasureBtn').classList.add('is-running');
     await acquireWakeLock();
 
-    recordStatEvent('measure_start', {
-      cameraMode: state.cameraMode,
-      bluetoothEnabled: state.bluetooth.enabled
-    });
-
     await engine.start(
       handleAudioAnalysis,
       (message) => {
+        if (state.bluetooth.enabled) setText('bluetoothStatus', 'تعذر العثور على مدخل Bluetooth صوتي صالح.');
         stopAnalysis();
         setStatus('تعذر تشغيل مدخل الصوت', 'error');
         setText('signalQualityNote', message || 'تحقق من صلاحيات الميكروفون ومدخل الصوت');
@@ -370,6 +366,13 @@
     );
 
     if (!engine.isRunning) return;
+    recordStatEvent('measure_start', {
+      cameraMode: state.cameraMode,
+      bluetoothEnabled: state.bluetooth.enabled
+    });
+    if (state.bluetooth.enabled) {
+      setText('bluetoothStatus', 'تم اختيار مدخل صوت يظهره النظام؛ يلزم اختبار مرور إشارة الدارة فعلياً.');
+    }
     setStatus('جاري تحليل الإشارة', 'balanced');
     setText('signalQualityNote', 'لا توجد قراءة حتى يلتقط المحرك إشارة صالحة');
     updateSourceDetails();
@@ -459,7 +462,7 @@
     setText('cameraMessage', 'جاري فتح الكاميرا...');
     cameraStartPromise = (async () => {
       try {
-        cameraStream = await navigator.mediaDevices.getUserMedia({
+        const requestedStream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
             width: { ideal: 1280 },
@@ -467,6 +470,11 @@
           },
           audio: false
         });
+        if (state.cameraMode === 'off') {
+          requestedStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        cameraStream = requestedStream;
         const video = $('cameraVideo');
         video.srcObject = cameraStream;
         await video.play().catch(() => {});
@@ -529,7 +537,7 @@
   }
 
   async function setCameraMode(mode) {
-    if (!['off', 'camera', '3d'].includes(mode) || mode === state.cameraMode) return;
+    if (!['off', 'camera', '3d'].includes(mode)) return;
     state.cameraMode = mode;
     saveSettings();
 
@@ -580,6 +588,24 @@
     } catch (_) {}
   }
 
+  function safeHttpUrl(value) {
+    try {
+      const url = new URL(String(value || ''), window.location.href);
+      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function safeHttpsUrl(value) {
+    try {
+      const url = new URL(String(value || ''), window.location.href);
+      return url.protocol === 'https:' ? url.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   async function loadAnnouncement() {
     const banner = $('announcementBanner');
     const content = $('announcementContent');
@@ -606,16 +632,27 @@
         paragraph.textContent = String(data.text);
         content.appendChild(paragraph);
       }
-      if (data.imageUrl) {
+      const messageUrl = safeHttpUrl(data.url);
+      const imageUrl = safeHttpsUrl(data.imageUrl);
+      if (imageUrl) {
         const image = document.createElement('img');
-        image.src = String(data.imageUrl);
+        image.src = imageUrl;
         image.alt = 'صورة من إدارة التطبيق';
         image.loading = 'lazy';
-        content.appendChild(image);
+        if (messageUrl) {
+          const imageLink = document.createElement('a');
+          imageLink.href = messageUrl;
+          imageLink.target = '_blank';
+          imageLink.rel = 'noopener noreferrer';
+          imageLink.appendChild(image);
+          content.appendChild(imageLink);
+        } else {
+          content.appendChild(image);
+        }
       }
-      if (data.url) {
+      if (messageUrl) {
         const link = document.createElement('a');
-        link.href = String(data.url);
+        link.href = messageUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = 'فتح الرابط';
