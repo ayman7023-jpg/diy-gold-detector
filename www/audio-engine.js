@@ -290,7 +290,9 @@ class AudioFrequencyEngine {
         throw new Error('المتصفح أو الجهاز لا يدعم الوصول إلى مدخل الصوت.');
       }
 
-      let selectedInputId = null;
+      let selectedInputId = options && options.deviceId
+        ? String(options.deviceId)
+        : null;
       if (this.btConfig.enabled) {
         const btCheck = await this.resolveBluetoothAudioInput();
         if (!btCheck.ok) throw new Error(btCheck.error);
