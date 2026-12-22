@@ -1,3 +1,9 @@
+/*
+ * AudioFrequencyEngine
+ * Single-source frequency estimator for external detector audio.
+ * Uses an adaptive Hann-windowed radix-2 FFT with peak interpolation,
+ * signal-quality checks, ambiguity rejection, and jump reacquisition.
+ */
 class AudioFrequencyEngine {
   constructor() {
     this.audioCtx = null;
@@ -11,25 +17,44 @@ class AudioFrequencyEngine {
     this.alertStreamDest = null;
 
     this.isRunning = false;
-    this.sampleRate = 0;
-    this.nyquist = 0;
+    this.sampleRate = 48000;
+    this.nyquist = 24000;
 
-    this.windowSize = 2048;
-    this.hopSize = 2048;
+    this.maxWindowSize = 262144;
+    this.minWindowSize = 8192;
+    this.windowSize = this.minWindowSize;
+    this.hopSize = this.windowSize >> 2;
+    this.processorBufferSize = 4096;
+
     this.ringBuffer = new Float32Array(this.windowSize);
-    this.cleanedBuffer = new Float32Array(this.windowSize);
-    this.samplesSinceLastHop = 0;
+    this.analysisBuffer = new Float32Array(this.windowSize);
+    this.windowFunction = new Float32Array(this.windowSize);
+    this.fftReal = new Float64Array(this.windowSize);
+    this.fftImag = new Float64Array(this.windowSize);
+    this.spectrum = new Float32Array((this.windowSize >> 1) + 1);
 
-    this.hannWindow = new Float32Array(this.windowSize);
-    for (let i = 0; i < this.windowSize; i++) {
-      this.hannWindow[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (this.windowSize - 1)));
-    }
+    this.writeIndex = 0;
+    this.samplesWritten = 0;
+    this.samplesSinceLastHop = 0;
+    this.minSignalRms = 0.0005;
 
     this.bandConfig = {
       enabled: false,
-      minHz: 14500,
-      maxHz: 15000
+      minHz: 20,
+      maxHz: 22000,
+      minCycles: 3
     };
+    this.effectiveMinHz = 20;
+    this.effectiveMaxHz = 22000;
+
+    this.trackedFreq = null;
+    this.jumpCandidate = null;
+    this.jumpCandidateCount = 0;
+    this.jumpConfirmFrames = 2;
+    this.invalidWindows = 0;
+
+    this.onAnalysis = null;
+    this.onError = null;
 
     this.btConfig = {
       enabled: false,
@@ -39,47 +64,113 @@ class AudioFrequencyEngine {
       externalSpeakerDiffAlert: true
     };
 
-    this.minSignalRms = 0.0005;
-    this.trackedFreq = null;
-    this.onAnalysis = null;
-    this.onError = null;
     this._routingInFlight = false;
     this._lastRouteTime = 0;
+
+    this._configureBuffers();
+  }
+
+  static nextPowerOfTwo(value) {
+    let n = 1;
+    while (n < value) n *= 2;
+    return n;
+  }
+
+  _configureBuffers() {
+    const fs = Math.max(8000, Number(this.sampleRate) || 48000);
+    const requestedMin = this.bandConfig.enabled
+      ? Math.max(0.1, Number(this.bandConfig.minHz) || 1)
+      : 20;
+    const requestedMax = this.bandConfig.enabled
+      ? Math.max(requestedMin + 0.1, Number(this.bandConfig.maxHz) || 22000)
+      : 22000;
+    const minCycles = Math.max(2, Math.min(6, Number(this.bandConfig.minCycles) || 3));
+
+    // Nyquist-edge measurements are deliberately excluded; analog input paths roll off
+    // before the theoretical Nyquist limit on many phones.
+    this.effectiveMaxHz = Math.min(requestedMax, fs * 0.47);
+    const floorHz = (fs * minCycles) / this.maxWindowSize;
+    this.effectiveMinHz = Math.max(requestedMin, floorHz);
+
+    const neededForCycles = (fs * minCycles) / this.effectiveMinHz;
+    const nextSize = AudioFrequencyEngine.nextPowerOfTwo(
+      Math.max(this.minWindowSize, Math.min(this.maxWindowSize, neededForCycles))
+    );
+
+    if (nextSize !== this.windowSize) {
+      this.windowSize = nextSize;
+      this.hopSize = Math.max(1024, this.windowSize >> 2);
+      this.ringBuffer = new Float32Array(this.windowSize);
+      this.analysisBuffer = new Float32Array(this.windowSize);
+      this.windowFunction = new Float32Array(this.windowSize);
+      this.fftReal = new Float64Array(this.windowSize);
+      this.fftImag = new Float64Array(this.windowSize);
+      this.spectrum = new Float32Array((this.windowSize >> 1) + 1);
+    }
+
+    for (let i = 0; i < this.windowSize; i++) {
+      this.windowFunction[i] = 0.5 * (
+        1 - Math.cos((2 * Math.PI * i) / (this.windowSize - 1))
+      );
+    }
+
+    this.resetBufferState();
+  }
+
+  resetBufferState() {
+    this.ringBuffer.fill(0);
+    this.analysisBuffer.fill(0);
+    this.writeIndex = 0;
+    this.samplesWritten = 0;
+    this.samplesSinceLastHop = 0;
+    this.trackedFreq = null;
+    this.jumpCandidate = null;
+    this.jumpCandidateCount = 0;
+    this.invalidWindows = 0;
   }
 
   setBandConfig(config) {
+    const cfg = config || {};
     this.bandConfig = {
-      enabled: Boolean(config && config.enabled),
-      minHz: Number(config && config.minHz) || 14500,
-      maxHz: Number(config && config.maxHz) || 15000
+      enabled: Boolean(cfg.enabled),
+      minHz: Number.isFinite(Number(cfg.minHz)) ? Number(cfg.minHz) : 20,
+      maxHz: Number.isFinite(Number(cfg.maxHz)) ? Number(cfg.maxHz) : 22000,
+      minCycles: Number.isFinite(Number(cfg.minCycles)) ? Number(cfg.minCycles) : 3
     };
-    this.trackedFreq = null;
+    this._configureBuffers();
   }
 
   setBluetoothConfig(config) {
+    const cfg = config || {};
     this.btConfig = {
-      enabled: Boolean(config && config.enabled),
+      enabled: Boolean(cfg.enabled),
       receiveOnly: true,
       preventOutputToBt: true,
       preventInternalMicFallback:
-        config && typeof config.preventInternalMicFallback === 'boolean'
-          ? config.preventInternalMicFallback
+        typeof cfg.preventInternalMicFallback === 'boolean'
+          ? cfg.preventInternalMicFallback
           : true,
       externalSpeakerDiffAlert:
-        config && typeof config.externalSpeakerDiffAlert === 'boolean'
-          ? config.externalSpeakerDiffAlert
+        typeof cfg.externalSpeakerDiffAlert === 'boolean'
+          ? cfg.externalSpeakerDiffAlert
           : true
     };
   }
 
   resetTracker() {
     this.trackedFreq = null;
-    this.samplesSinceLastHop = 0;
+    this.jumpCandidate = null;
+    this.jumpCandidateCount = 0;
+    this.invalidWindows = 0;
   }
 
   async resolveBluetoothAudioInput() {
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
-      return { ok: true, deviceId: null };
+    if (!navigator.mediaDevices ||
+        typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+      return {
+        ok: false,
+        error: 'المتصفح لا يستطيع التحقق من مداخل الصوت؛ لم يتم تأكيد مدخل البلوتوث.'
+      };
     }
 
     try {
@@ -88,31 +179,26 @@ class AudioFrequencyEngine {
       const btInput = inputs.find((d) => {
         const label = (d.label || '').toLowerCase();
         return [
-          'bluetooth',
-          'bt',
-          'airpods',
-          'buds',
-          'headset',
-          'hands-free',
-          'a2dp',
-          'hfp'
-        ].some((k) => label.includes(k));
+          'bluetooth', 'hands-free', 'headset', 'airpods',
+          'buds', 'hfp', 'headset microphone'
+        ].some((key) => label.includes(key));
       });
 
-      if (btInput) {
-        return { ok: true, deviceId: btInput.deviceId || null };
-      }
+      if (btInput) return { ok: true, deviceId: btInput.deviceId || null, label: btInput.label || '' };
 
-      if (this.btConfig.preventInternalMicFallback && inputs.some((d) => d.label)) {
+      if (this.btConfig.preventInternalMicFallback) {
         return {
           ok: false,
-          error: 'وضع البلوتوث مفعّل ولا يوجد مدخل بلوتوث ظاهر؛ تم منع السقوط على الميكروفون الداخلي.'
+          error: 'لم يظهر مدخل صوت بلوتوث في المتصفح؛ تم منع استخدام الميكروفون الداخلي بديلاً عنه.'
         };
       }
 
-      return { ok: true, deviceId: null };
+      return { ok: true, deviceId: null, label: '' };
     } catch (_) {
-      return { ok: true, deviceId: null };
+      return {
+        ok: false,
+        error: 'تعذر فحص مداخل الصوت؛ لم يتم تأكيد اتصال البلوتوث.'
+      };
     }
   }
 
@@ -143,6 +229,7 @@ class AudioFrequencyEngine {
       }
       await this.alertAudioEl.play().catch(() => {});
     } catch (_) {
+      // Output routing is optional and must not interrupt input analysis.
     } finally {
       this._routingInFlight = false;
     }
@@ -153,22 +240,20 @@ class AudioFrequencyEngine {
     this.onAnalysis = onAnalysis;
     this.onError = onError;
 
-    if (options && options.bluetooth) {
-      this.setBluetoothConfig(options.bluetooth);
-    }
+    if (options && options.bluetooth) this.setBluetoothConfig(options.bluetooth);
 
     try {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AudioContextClass) {
+      if (!navigator.mediaDevices ||
+          typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+          !AudioContextClass) {
         throw new Error('المتصفح أو الجهاز لا يدعم الوصول إلى مدخل الصوت.');
       }
 
       let selectedInputId = null;
       if (this.btConfig.enabled) {
         const btCheck = await this.resolveBluetoothAudioInput();
-        if (!btCheck.ok) {
-          throw new Error(btCheck.error);
-        }
+        if (!btCheck.ok) throw new Error(btCheck.error);
         selectedInputId = btCheck.deviceId;
       }
 
@@ -186,21 +271,16 @@ class AudioFrequencyEngine {
 
       this.mediaStream = await navigator.mediaDevices.getUserMedia(audioConstraints);
       this.audioCtx = new AudioContextClass();
-      if (this.audioCtx.state === 'suspended') {
-        await this.audioCtx.resume();
-      }
+      if (this.audioCtx.state === 'suspended') await this.audioCtx.resume();
 
       this.sampleRate = this.audioCtx.sampleRate || 48000;
       this.nyquist = this.sampleRate / 2;
-
-      this.ringBuffer.fill(0);
-      this.cleanedBuffer.fill(0);
-      this.samplesSinceLastHop = 0;
-      this.trackedFreq = null;
+      this._configureBuffers();
 
       this.sourceNode = this.audioCtx.createMediaStreamSource(this.mediaStream);
-      this.processorNode = this.audioCtx.createScriptProcessor(this.windowSize, 1, 1);
-
+      this.processorNode = this.audioCtx.createScriptProcessor(
+        this.processorBufferSize, 1, 1
+      );
       this.silentGain = this.audioCtx.createGain();
       this.silentGain.gain.value = 0;
 
@@ -214,11 +294,11 @@ class AudioFrequencyEngine {
       this.silentGain.connect(this.audioCtx.destination);
 
       this.setupToneGenerator();
+      this.isRunning = true;
+
       if (this.btConfig.enabled && this.btConfig.externalSpeakerDiffAlert) {
         await this.routeAlertOutputToExternalSpeaker(true);
       }
-
-      this.isRunning = true;
     } catch (err) {
       this.stop();
       if (typeof this.onError === 'function') {
@@ -238,10 +318,8 @@ class AudioFrequencyEngine {
       this.beepOsc.connect(this.beepGain);
 
       if (this.btConfig.enabled && this.btConfig.preventOutputToBt) {
-        if (
-          this.btConfig.externalSpeakerDiffAlert &&
-          typeof this.audioCtx.createMediaStreamDestination === 'function'
-        ) {
+        if (this.btConfig.externalSpeakerDiffAlert &&
+            typeof this.audioCtx.createMediaStreamDestination === 'function') {
           this.alertStreamDest = this.audioCtx.createMediaStreamDestination();
           this.beepGain.connect(this.alertStreamDest);
         }
@@ -261,7 +339,6 @@ class AudioFrequencyEngine {
       this.silenceTone();
       return;
     }
-
     if (this.btConfig.enabled && (isBalanced || !this.btConfig.externalSpeakerDiffAlert)) {
       this.silenceTone();
       return;
@@ -319,187 +396,277 @@ class AudioFrequencyEngine {
       this.sourceNode = null;
     }
     if (this.mediaStream) {
-      this.mediaStream.getTracks().forEach((t) => t.stop());
+      this.mediaStream.getTracks().forEach((track) => track.stop());
       this.mediaStream = null;
     }
     if (this.audioCtx) {
       this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
     }
-    this.trackedFreq = null;
-    this.samplesSinceLastHop = 0;
+
+    this.resetBufferState();
   }
 
   pushSamples(chunk) {
-    const len = chunk.length;
-    if (len >= this.windowSize) {
-      this.ringBuffer.set(chunk.subarray(len - this.windowSize));
-    } else {
-      this.ringBuffer.copyWithin(0, len);
-      this.ringBuffer.set(chunk, this.windowSize - len);
+    for (let i = 0; i < chunk.length; i++) {
+      this.ringBuffer[this.writeIndex] = chunk[i];
+      this.writeIndex = (this.writeIndex + 1) % this.windowSize;
     }
 
-    this.samplesSinceLastHop += len;
-    if (this.samplesSinceLastHop >= this.hopSize) {
-      this.samplesSinceLastHop = 0;
-      const result = this.analyzeWindow({ useZeroCrossing: true });
-      if (typeof this.onAnalysis === 'function') {
-        this.onAnalysis(result);
-      }
+    this.samplesWritten = Math.min(this.windowSize, this.samplesWritten + chunk.length);
+    this.samplesSinceLastHop += chunk.length;
+
+    if (this.samplesWritten < this.windowSize || this.samplesSinceLastHop < this.hopSize) return;
+
+    this.samplesSinceLastHop %= this.hopSize;
+    const firstPart = this.windowSize - this.writeIndex;
+    this.analysisBuffer.set(this.ringBuffer.subarray(this.writeIndex), 0);
+    if (this.writeIndex > 0) {
+      this.analysisBuffer.set(this.ringBuffer.subarray(0, this.writeIndex), firstPart);
     }
+
+    const result = this.analyzeSamples(this.analysisBuffer);
+    if (typeof this.onAnalysis === 'function') this.onAnalysis(result);
   }
 
-  analyzeWindow(options = {}) {
-    const useZeroCrossing = Boolean(options.useZeroCrossing);
-    const N = this.windowSize;
-
-    let sum = 0;
-    for (let i = 0; i < N; i++) sum += this.ringBuffer[i];
-    const mean = sum / N;
-
-    let sqSum = 0;
-    for (let i = 0; i < N; i++) {
-      const v = this.ringBuffer[i] - mean;
-      this.cleanedBuffer[i] = v;
-      sqSum += v * v;
-    }
-
-    const rms = Math.sqrt(sqSum / N);
-    if (rms < this.minSignalRms) {
-      this.trackedFreq = null;
-      return {
-        hasSignal: false,
-        frequency: null,
-        rawSpectralFreq: null,
-        rms,
-        sampleRate: this.sampleRate,
-        nyquist: this.nyquist
-      };
-    }
-
-    let minF = 25;
-    let maxF = Math.min(this.nyquist - 1, 20000);
-
-    if (this.bandConfig.enabled) {
-      minF = Math.max(1, this.bandConfig.minHz);
-      maxF = Math.min(this.nyquist, this.bandConfig.maxHz);
-      if (minF >= maxF || minF >= this.nyquist) {
-        return {
-          hasSignal: false,
-          frequency: null,
-          rawSpectralFreq: null,
-          rms,
-          sampleRate: this.sampleRate,
-          nyquist: this.nyquist,
-          outOfNyquist: true
-        };
-      }
-    }
-
-    const coarseStep = this.bandConfig.enabled ? 1.0 : 25.0;
-    let bestFreq = null;
-    let bestMag = 0;
-
-    for (let f = minF; f <= maxF; f += coarseStep) {
-      const mag = this.goertzelHannMagnitude(this.cleanedBuffer, f, this.sampleRate);
-      if (mag > bestMag) {
-        bestMag = mag;
-        bestFreq = f;
-      }
-    }
-
-    if (bestFreq === null || bestMag <= 1e-6) {
-      this.trackedFreq = null;
-      return {
-        hasSignal: false,
-        frequency: null,
-        rawSpectralFreq: null,
-        rms,
-        sampleRate: this.sampleRate,
-        nyquist: this.nyquist
-      };
-    }
-
-    let refinedFreq = bestFreq;
-    const fineSpan = this.bandConfig.enabled ? 1.5 : coarseStep;
-    const fineStep = this.bandConfig.enabled ? 0.1 : 2.0;
-    const fineStart = Math.max(minF, bestFreq - fineSpan);
-    const fineEnd = Math.min(maxF, bestFreq + fineSpan);
-    let fineBestMag = bestMag;
-
-    for (let f = fineStart; f <= fineEnd; f += fineStep) {
-      const m = this.goertzelHannMagnitude(this.cleanedBuffer, f, this.sampleRate);
-      if (m > fineBestMag) {
-        fineBestMag = m;
-        refinedFreq = f;
-      }
-    }
-
-    if (useZeroCrossing && !this.bandConfig.enabled) {
-      const zcFreq = this.estimateZeroCrossingFreq(this.cleanedBuffer, refinedFreq, this.sampleRate);
-      if (zcFreq && Math.abs(zcFreq - refinedFreq) < 25) {
-        refinedFreq = zcFreq;
-      }
-    }
-
-    this.trackedFreq = refinedFreq;
+  _invalidResult(reason, details = {}) {
+    this.invalidWindows++;
+    if (this.invalidWindows >= 2) this.trackedFreq = null;
+    this.jumpCandidate = null;
+    this.jumpCandidateCount = 0;
 
     return {
-      hasSignal: true,
-      frequency: refinedFreq,
-      rawSpectralFreq: refinedFreq,
-      rms,
+      hasSignal: false,
+      frequency: null,
+      rawSpectralFreq: null,
+      reason,
+      rms: details.rms ?? 0,
       sampleRate: this.sampleRate,
-      nyquist: this.nyquist
+      nyquist: this.nyquist,
+      windowSize: this.windowSize,
+      windowDurationMs: (this.windowSize / this.sampleRate) * 1000,
+      resolutionHz: this.sampleRate / this.windowSize,
+      effectiveMinHz: this.effectiveMinHz,
+      effectiveMaxHz: this.effectiveMaxHz,
+      ...details
     };
   }
 
-  goertzelHannMagnitude(samples, targetFreq, sampleRate) {
-    const N = samples.length;
-    const omega = (2 * Math.PI * targetFreq) / sampleRate;
-    const coeff = 2 * Math.cos(omega);
-    const cosW = Math.cos(omega);
-    const sinW = Math.sin(omega);
+  analyzeSamples(samples) {
+    const N = this.windowSize;
+    if (!samples || samples.length < N) {
+      return this._invalidResult('insufficient_data');
+    }
 
-    let q0 = 0;
-    let q1 = 0;
-    let q2 = 0;
+    const offset = samples.length - N;
+    let mean = 0;
+    for (let i = 0; i < N; i++) mean += samples[offset + i];
+    mean /= N;
+
+    let sumSquares = 0;
+    for (let i = 0; i < N; i++) {
+      const value = samples[offset + i] - mean;
+      this.analysisBuffer[i] = value;
+      sumSquares += value * value;
+    }
+
+    const rms = Math.sqrt(sumSquares / N);
+    if (!Number.isFinite(rms) || rms < this.minSignalRms) {
+      return this._invalidResult('signal_too_weak', { rms });
+    }
 
     for (let i = 0; i < N; i++) {
-      const x = samples[i] * this.hannWindow[i];
-      q0 = coeff * q1 - q2 + x;
-      q2 = q1;
-      q1 = q0;
+      this.fftReal[i] = this.analysisBuffer[i] * this.windowFunction[i];
+      this.fftImag[i] = 0;
     }
 
-    const real = q1 - q2 * cosW;
-    const imag = q1 * sinW;
-    return Math.sqrt(real * real + imag * imag);
-  }
+    this._fft(this.fftReal, this.fftImag);
 
-  estimateZeroCrossingFreq(samples, approxFreq, sampleRate) {
-    if (approxFreq <= 0) return null;
-    const expectedPeriodSamples = sampleRate / approxFreq;
-    let crossings = 0;
-    let firstIdx = -1;
-    let lastIdx = -1;
+    const minHz = Math.max(this.effectiveMinHz, this.sampleRate / N);
+    const maxHz = Math.min(this.effectiveMaxHz, this.nyquist * 0.98);
+    const minBin = Math.max(1, Math.ceil((minHz * N) / this.sampleRate));
+    const maxBin = Math.min((N >> 1) - 1, Math.floor((maxHz * N) / this.sampleRate));
 
-    for (let i = 1; i < samples.length; i++) {
-      if (samples[i - 1] < 0 && samples[i] >= 0) {
-        const frac = (0 - samples[i - 1]) / ((samples[i] - samples[i - 1]) || 1);
-        const exactIdx = (i - 1) + frac;
-        if (firstIdx < 0) firstIdx = exactIdx;
-        lastIdx = exactIdx;
-        crossings++;
+    if (minBin >= maxBin) {
+      return this._invalidResult('invalid_frequency_band', {
+        rms,
+        outOfNyquist: maxHz >= this.nyquist
+      });
+    }
+
+    let peakBin = -1;
+    let peakMag = 0;
+    let magnitudeSum = 0;
+    let binCount = 0;
+
+    for (let k = minBin; k <= maxBin; k++) {
+      const mag = Math.hypot(this.fftReal[k], this.fftImag[k]);
+      this.spectrum[k] = mag;
+      magnitudeSum += mag;
+      binCount++;
+      if (mag > peakMag) {
+        peakMag = mag;
+        peakBin = k;
       }
     }
 
-    if (crossings >= 3 && lastIdx > firstIdx) {
-      const avgPeriod = (lastIdx - firstIdx) / (crossings - 1);
-      if (Math.abs(avgPeriod - expectedPeriodSamples) < expectedPeriodSamples * 0.25) {
-        return sampleRate / avgPeriod;
+    if (peakBin <= minBin || peakBin >= maxBin || peakMag <= 1e-9) {
+      return this._invalidResult('peak_at_band_edge', {
+        rms,
+        peakBin,
+        peakMagnitude: peakMag
+      });
+    }
+
+    let secondPeak = 0;
+    for (let k = minBin + 1; k < maxBin; k++) {
+      if (Math.abs(k - peakBin) <= 2) continue;
+      const value = this.spectrum[k];
+      if (value >= this.spectrum[k - 1] && value >= this.spectrum[k + 1]) {
+        if (value > secondPeak) secondPeak = value;
       }
     }
-    return null;
+
+    const meanMagnitude = magnitudeSum / Math.max(1, binCount);
+    const peakToMean = peakMag / Math.max(1e-12, meanMagnitude);
+    const secondaryRatio = secondPeak / Math.max(1e-12, peakMag);
+
+    if (peakToMean < 4.5) {
+      return this._invalidResult('no_confident_tone', {
+        rms, peakToMean, secondaryRatio
+      });
+    }
+
+    // Two similarly strong, separated spectral peaks are ambiguous. Do not guess.
+    if (secondaryRatio >= 0.82) {
+      return this._invalidResult('multiple_tones', {
+        rms, peakToMean, secondaryRatio
+      });
+    }
+
+    const left = Math.log(this.spectrum[peakBin - 1] + 1e-12);
+    const center = Math.log(this.spectrum[peakBin] + 1e-12);
+    const right = Math.log(this.spectrum[peakBin + 1] + 1e-12);
+    const denominator = left - (2 * center) + right;
+    let correction = 0;
+    if (Math.abs(denominator) > 1e-12) {
+      correction = 0.5 * (left - right) / denominator;
+    }
+    correction = Math.max(-0.5, Math.min(0.5, correction));
+
+    const frequency = (peakBin + correction) * this.sampleRate / N;
+    if (!Number.isFinite(frequency) || frequency < minHz || frequency > maxHz) {
+      return this._invalidResult('frequency_out_of_band', { rms, frequency });
+    }
+
+    this.invalidWindows = 0;
+
+    // A large apparent step is not automatically rejected. Require a second
+    // consistent frame so a transient/noise peak cannot instantly replace the lock.
+    if (this.trackedFreq !== null) {
+      const jumpLimit = Math.max(50, this.trackedFreq * 0.12);
+      if (Math.abs(frequency - this.trackedFreq) > jumpLimit) {
+        const matchTolerance = Math.max(
+          (this.sampleRate / N) * 1.5,
+          frequency * 0.003
+        );
+
+        if (this.jumpCandidate !== null &&
+            Math.abs(frequency - this.jumpCandidate) <= matchTolerance) {
+          this.jumpCandidateCount++;
+        } else {
+          this.jumpCandidate = frequency;
+          this.jumpCandidateCount = 1;
+        }
+
+        if (this.jumpCandidateCount < this.jumpConfirmFrames) {
+          return this._invalidResult('reacquiring', {
+            rms, candidateFrequency: frequency, previousFrequency: this.trackedFreq,
+            peakToMean, secondaryRatio
+          });
+        }
+      }
+    }
+
+    this.trackedFreq = frequency;
+    this.jumpCandidate = null;
+    this.jumpCandidateCount = 0;
+
+    return {
+      hasSignal: true,
+      frequency,
+      rawSpectralFreq: frequency,
+      reason: 'ok',
+      rms,
+      sampleRate: this.sampleRate,
+      nyquist: this.nyquist,
+      windowSize: N,
+      windowDurationMs: (N / this.sampleRate) * 1000,
+      resolutionHz: this.sampleRate / N,
+      effectiveMinHz: this.effectiveMinHz,
+      effectiveMaxHz: this.effectiveMaxHz,
+      peakToMean,
+      secondaryRatio,
+      confidence: Math.max(0, Math.min(1, (peakToMean - 1) / 12)) *
+        Math.max(0, Math.min(1, 1 - secondaryRatio))
+    };
   }
+
+  _fft(real, imag) {
+    const n = real.length;
+
+    // Bit-reversal permutation.
+    let j = 0;
+    for (let i = 1; i < n; i++) {
+      let bit = n >> 1;
+      while (j & bit) {
+        j ^= bit;
+        bit >>= 1;
+      }
+      j ^= bit;
+      if (i < j) {
+        const tr = real[i];
+        real[i] = real[j];
+        real[j] = tr;
+        const ti = imag[i];
+        imag[i] = imag[j];
+        imag[j] = ti;
+      }
+    }
+
+    // Iterative radix-2 Cooley-Tukey FFT.
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1;
+      const angle = (-2 * Math.PI) / size;
+      const stepCos = Math.cos(angle);
+      const stepSin = Math.sin(angle);
+
+      for (let start = 0; start < n; start += size) {
+        let wr = 1;
+        let wi = 0;
+        for (let k = 0; k < half; k++) {
+          const even = start + k;
+          const odd = even + half;
+          const tr = wr * real[odd] - wi * imag[odd];
+          const ti = wr * imag[odd] + wi * real[odd];
+
+          real[odd] = real[even] - tr;
+          imag[odd] = imag[even] - ti;
+          real[even] += tr;
+          imag[even] += ti;
+
+          const nextWr = wr * stepCos - wi * stepSin;
+          wi = wr * stepSin + wi * stepCos;
+          wr = nextWr;
+        }
+      }
+    }
+  }
+}
+
+if (typeof globalThis !== 'undefined') {
+  globalThis.AudioFrequencyEngine = AudioFrequencyEngine;
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { AudioFrequencyEngine };
 }
