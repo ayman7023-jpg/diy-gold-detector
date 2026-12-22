@@ -11,9 +11,6 @@
     referenceFreq: null,
     smoothedDiff: 0,
     lastValidFreq: null,
-    holdCounter: 0,
-    maxHoldUpdates: 4,
-
     // إعدادات النظام الأول والثاني
     toleranceHz: 0.5,
     spanHz: 50,
@@ -25,14 +22,6 @@
     visualPeakAbsDiff: 0,
     visualPulsePhase: false,
     visualArcCount: 2,
-
-    // إعدادات النظام الثالث (التتبع الترددي)
-    trackToleranceHz: 0.5,
-    trackSpanHz: 50,
-    companionFreq: null,
-    activeJumpUntil: 0,
-    lastJumpDiff: 0,
-    lastJumpClass: 'تتبع مباشر',
 
     // نطاق التردد المشترك
     band: {
@@ -54,107 +43,8 @@
     }
   };
 
-  // بيئة التردد المعزولة: تصطاد التردد وتصنف شكل النغمة دون حجب أو تأخير
-  const frequencyEnv = {
-    enabled: true,
-    samples: [],
-    peaksTs: [],
-    lastFreq: null,
-    lastTs: 0,
-    lastDirection: 'none',
-    pulseCount: 0,
-    behavior: 'idle',
-    labelAr: 'بانتظار إشارة',
-
-    reset() {
-      this.samples = [];
-      this.peaksTs = [];
-      this.lastFreq = null;
-      this.lastTs = 0;
-      this.lastDirection = 'none';
-      this.pulseCount = 0;
-      this.behavior = this.enabled ? 'idle' : 'off';
-      this.labelAr = this.enabled ? 'بانتظار إشارة' : 'بيئة التردد متوقفة';
-    },
-
-    setEnabled(on) {
-      this.enabled = Boolean(on);
-      this.reset();
-    },
-
-    capture(freq, nowMs = performance.now()) {
-      if (!this.enabled || typeof freq !== 'number' || !Number.isFinite(freq)) {
-        return {
-          enabled: this.enabled,
-          freq,
-          behavior: this.enabled ? 'idle' : 'off',
-          labelAr: this.enabled ? 'بانتظار إشارة' : 'بيئة التردد متوقفة',
-          pulseCount: this.pulseCount
-        };
-      }
-
-      const prevFreq = this.lastFreq;
-      const prevTs = this.lastTs;
-
-      this.samples.push({ freq, ts: nowMs });
-      if (this.samples.length > 12) this.samples.shift();
-
-      this.peaksTs = this.peaksTs.filter((t) => nowMs - t <= 1800);
-
-      let stepDiff = 0;
-      if (prevFreq !== null) {
-        stepDiff = freq - prevFreq;
-        const dtMs = Math.max(1, nowMs - prevTs);
-        const absDiff = Math.abs(stepDiff);
-
-        if (absDiff >= 12 && dtMs <= 900) {
-          this.peaksTs.push(nowMs);
-        }
-
-        if (absDiff <= 6) {
-          this.lastDirection = 'steady';
-        } else if (stepDiff > 0) {
-          this.lastDirection = 'rising';
-        } else {
-          this.lastDirection = 'falling';
-        }
-      }
-
-      this.lastFreq = freq;
-      this.lastTs = nowMs;
-      this.pulseCount = this.peaksTs.length;
-
-      if (this.pulseCount >= 3) {
-        this.behavior = 'pulses';
-        this.labelAr = `ضربات متتالية (${this.pulseCount})`;
-      } else if (this.lastDirection === 'rising') {
-        this.behavior = 'rising';
-        this.labelAr = 'نغمة متصاعدة';
-      } else if (this.lastDirection === 'falling') {
-        this.behavior = 'falling';
-        this.labelAr = 'نغمة متناقصة';
-      } else if (this.lastDirection === 'steady') {
-        this.behavior = 'steady';
-        this.labelAr = 'شبه ثابتة';
-      } else {
-        this.behavior = 'idle';
-        this.labelAr = 'اصطياد مباشر';
-      }
-
-      return {
-        enabled: true,
-        freq,
-        stepDiff,
-        behavior: this.behavior,
-        labelAr: this.labelAr,
-        pulseCount: this.pulseCount
-      };
-    }
-  };
-
   const engine = new AudioFrequencyEngine();
   let cameraStream = null;
-  let jumpResetTimer = null;
   let lastVibTs = 0;
   let btAlertAudioEl = null;
   let btAlertStreamDest = null;
@@ -175,10 +65,6 @@
       if (typeof saved.smoothing === 'number') state.smoothing = clamp(saved.smoothing, 0.05, 1);
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
-      state.trackToleranceHz = state.toleranceHz;
-      state.trackSpanHz = state.spanHz;
-      if (typeof saved.freqEnvEnabled === 'boolean') frequencyEnv.setEnabled(saved.freqEnvEnabled);
-
       if (saved.band && typeof saved.band === 'object') {
         state.band.enabled = Boolean(saved.band.enabled);
         state.band.minHz = Math.max(1, Number(saved.band.minHz) || 14500);
@@ -212,9 +98,6 @@
         smoothing: state.smoothing,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
-        trackToleranceHz: state.trackToleranceHz,
-        trackSpanHz: state.trackSpanHz,
-        freqEnvEnabled: frequencyEnv.enabled,
         band: state.band,
         bt: {
           enabled: state.bt.enabled,
@@ -226,18 +109,6 @@
         }
       }));
     } catch (_) {}
-  }
-
-  function syncFreqEnvButtonUI() {
-    const btn = $('toggleFreqEnvBtn');
-    const badge = $('freqEnvBadge');
-    if (btn) {
-      btn.textContent = frequencyEnv.enabled ? 'بيئة التردد: تشغيل' : 'بيئة التردد: إيقاف';
-      btn.classList.toggle('is-active', frequencyEnv.enabled);
-    }
-    if (badge) {
-      badge.textContent = frequencyEnv.labelAr;
-    }
   }
 
   function applyArcCountVisual(arcCount, color) {
@@ -266,7 +137,7 @@
 
     const trendBadge = $('visTrendBadge');
     if (trendBadge) {
-      trendBadge.textContent = `المسار: ${frequencyEnv.labelAr} • الذروة: ${state.visualPeakAbsDiff.toFixed(2)}`;
+      trendBadge.textContent = `حالة المؤشر: محايد • الذروة: ${state.visualPeakAbsDiff.toFixed(2)} Hz`;
     }
 
     const pulseCore = $('visPulseCore');
@@ -286,7 +157,8 @@
 
     const trendBadge = $('visTrendBadge');
     if (trendBadge) {
-      trendBadge.textContent = `المسار: ${frequencyEnv.labelAr} • الذروة: ${state.visualPeakAbsDiff.toFixed(2)}`;
+      const direction = toneType === 'positive' ? 'ارتفاع' : toneType === 'negative' ? 'انخفاض' : 'محايد';
+      trendBadge.textContent = `الاتجاه: ${direction} • الذروة: ${state.visualPeakAbsDiff.toFixed(2)} Hz`;
     }
 
     const activeColor = toneType === 'positive' ? '#22c55e' : toneType === 'negative' ? '#eab308' : '#38bdf8';
@@ -484,7 +356,6 @@
     if ($('btEnabledInput')) $('btEnabledInput').checked = state.bt.enabled;
     if ($('btExternalSpeakerAlertInput')) $('btExternalSpeakerAlertInput').checked = state.bt.externalSpeakerDiffAlert;
 
-    syncFreqEnvButtonUI();
     updateBluetoothStatusUI();
 
     if (typeof engine.setBluetoothConfig === 'function') engine.setBluetoothConfig(state.bt);
@@ -573,7 +444,6 @@
         if ($('jumpShape')) $('jumpShape').classList.add('hidden');
       }
     }
-    syncFreqEnvButtonUI();
   }
 
   async function switchMode(newMode) {
@@ -582,11 +452,7 @@
     state.mode = newMode;
     state.smoothedDiff = 0;
     state.lastValidFreq = null;
-    state.holdCounter = 0;
-    state.companionFreq = null;
-    state.activeJumpUntil = 0;
-    frequencyEnv.reset();
-    resetVisualIndicators(true);
+            resetVisualIndicators(true);
     updateModeUI();
   }
 
@@ -614,11 +480,7 @@
     state.isRunning = true;
     state.smoothedDiff = 0;
     state.lastValidFreq = null;
-    state.holdCounter = 0;
-    state.companionFreq = null;
-    state.activeJumpUntil = 0;
-    frequencyEnv.reset();
-    resetVisualIndicators(true);
+            resetVisualIndicators(true);
     updateModeUI();
 
     recordStatEvent('measure_start', { system: state.mode, btEnabled: state.bt.enabled });
@@ -659,12 +521,7 @@
   function stopSession() {
     state.isRunning = false;
     engine.stop();
-    frequencyEnv.reset();
-    stopCamera();
-    if (jumpResetTimer) {
-      clearTimeout(jumpResetTimer);
-      jumpResetTimer = null;
-    }
+        stopCamera();
     state.bt.connected = false;
     state.bt.status = 'disconnected';
     updateBluetoothStatusUI();
@@ -722,9 +579,7 @@
       // An invalid frame must never be displayed as a live measurement.
       state.lastValidFreq = null;
       state.smoothedDiff = 0;
-      frequencyEnv.reset();
-      syncFreqEnvButtonUI();
-
+        
       if ($('classicFreq')) $('classicFreq').textContent = '--';
       if ($('classicReference')) $('classicReference').textContent =
         state.referenceFreq === null ? '--' : `${state.referenceFreq.toFixed(2)} Hz`;
@@ -769,9 +624,7 @@
     }
 
     state.lastValidFreq = rawFreq;
-    frequencyEnv.capture(rawFreq, performance.now());
-    syncFreqEnvButtonUI();
-
+    
     if ($('classicFreq')) $('classicFreq').textContent = `${rawFreq.toFixed(2)} Hz`;
     if ($('visCurrentFreq')) $('visCurrentFreq').textContent = `${rawFreq.toFixed(2)} Hz`;
     if ($('trackFreq')) $('trackFreq').textContent = `${rawFreq.toFixed(2)} Hz`;
@@ -883,7 +736,7 @@
   function updateTrackingBar(diffValue) {
     const bar = $('trackDiffBar');
     if (!bar) return;
-    const ratio = clamp(diffValue / Math.max(1, state.trackSpanHz), -1, 1);
+    const ratio = clamp(diffValue / Math.max(1, state.spanHz), -1, 1);
     const pct = Math.abs(ratio) * 50;
     bar.style.width = `${pct.toFixed(1)}%`;
     bar.style.left = ratio >= 0 ? '50%' : `${(50 - pct).toFixed(1)}%`;
@@ -996,12 +849,6 @@
     $('zeroClassicBtn')?.addEventListener('click', zeroReference);
     $('zeroVisualBtn')?.addEventListener('click', zeroReference);
     $('zeroTrackingBtn')?.addEventListener('click', zeroReference);
-
-    $('toggleFreqEnvBtn')?.addEventListener('click', () => {
-      frequencyEnv.setEnabled(!frequencyEnv.enabled);
-      syncFreqEnvButtonUI();
-      saveSettings();
-    });
 
     const syncTol = (val) => {
       state.toleranceHz = clamp(Number(val) || 0, 0, 250);
