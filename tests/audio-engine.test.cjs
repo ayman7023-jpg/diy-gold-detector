@@ -44,6 +44,26 @@ function makeTone(engine, frequency, options = {}) {
   return samples;
 }
 
+test('live analysis cadence is bounded by a short hop in the default band', () => {
+  const engine = makeEngine(20, 22000);
+  assert.equal(engine.processorBufferSize, 1024);
+  assert.equal(engine.hopSize, 1024);
+  const tone = makeTone(engine, 1200);
+  let updates = 0;
+  engine.onAnalysis = () => { updates++; };
+  for (let offset = 0; offset < tone.length * 3; offset += 1024) {
+    engine.pushSamples(tone.subarray(offset % tone.length, Math.min(tone.length, (offset % tone.length) + 1024)));
+  }
+  assert.ok(updates >= 2, 'expected frequent updates as samples arrive');
+});
+
+test('low-frequency mode keeps a longer analysis window but shortens the hop', () => {
+  const engine = makeEngine(1, 100);
+  assert.ok(engine.windowSize >= 131072);
+  assert.ok(engine.hopSize <= engine.windowSize / 32);
+  assert.ok(engine.hopSize < engine.windowSize / 4);
+});
+
 test('detects a stable 500 Hz tone', () => {
   const engine = makeEngine(300, 800);
   const result = engine.analyzeSamples(makeTone(engine, 500));
