@@ -186,7 +186,8 @@
 
   function update3D(signedDiff, strengthPercent, isBalanced) {
     if (renderer3D && state.cameraMode === '3d') {
-      renderer3D.setResponse(signedDiff, strengthPercent, isBalanced);
+      const visibleStrength = isBalanced ? 0 : Math.max(18, strengthPercent);
+      renderer3D.setResponse(signedDiff, visibleStrength, isBalanced);
     }
   }
 
