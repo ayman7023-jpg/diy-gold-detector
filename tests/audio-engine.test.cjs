@@ -135,7 +135,7 @@ test('clears the tracked frequency after repeated invalid windows', () => {
 test('environment mode recognizes a sustained regular pulse train', () => {
   const engine = makeEngine(300, 800);
   engine.setEnvironmentEnabled(true);
-  const samples = new Float32Array(SAMPLE_RATE * 2);
+  const samples = new Float32Array(Math.round(SAMPLE_RATE * 1.7));
   for (let pulse = 0; pulse < 9; pulse++) {
     const start = Math.round((0.12 + pulse * 0.18) * SAMPLE_RATE);
     for (let i = start; i < start + Math.round(0.025 * SAMPLE_RATE); i++) {
