@@ -14,6 +14,7 @@
     lastAnalysis: null,
     toleranceHz: 0.5,
     sensitivityHz: 50,
+    environmentEnabled: false,
     soundEnabled: false,
     vibrationEnabled: false,
     selectedInputId: '',
@@ -65,6 +66,7 @@
       if (Number.isFinite(saved.sensitivityHz)) {
         state.sensitivityHz = clamp(saved.sensitivityHz, 0, 250);
       }
+      if (typeof saved.environmentEnabled === 'boolean') state.environmentEnabled = saved.environmentEnabled;
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
       // Camera is intentionally not restored from storage: it must start only
@@ -91,6 +93,7 @@
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         toleranceHz: state.toleranceHz,
         sensitivityHz: state.sensitivityHz,
+        environmentEnabled: state.environmentEnabled,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
         band: state.band,
@@ -124,6 +127,22 @@
     if (button) button.disabled = !state.isRunning || state.currentFrequency === null;
   }
 
+  function updateEnvironmentButton() {
+    const button = $('environmentToggleBtn');
+    const status = $('environmentStatus');
+    if (button) {
+      button.textContent = state.environmentEnabled ? 'إيقاف بيئة التردد' : 'تفعيل بيئة التردد';
+      button.classList.toggle('is-active', state.environmentEnabled);
+      button.setAttribute('aria-pressed', state.environmentEnabled ? 'true' : 'false');
+    }
+    if (status) {
+      status.textContent = state.environmentEnabled
+        ? 'الميزة مفعّلة — انتظار تتابع تكات واضح ومستمر من مصدر الصوت المختار'
+        : 'الميزة متوقفة — القياس العادي يعمل';
+      status.classList.toggle('is-active', state.environmentEnabled);
+    }
+  }
+
   function updateCameraModeButtons() {
     const modes = [
       ['cameraOffBtn', 'off'],
@@ -140,9 +159,10 @@
   }
 
   function updateIndicator(signedDiff, isBalanced) {
-    const sensitivity = state.sensitivityHz / 250;
-    const visualDiff = signedDiff * sensitivity;
-    const ratio = clamp(visualDiff / 250, -1, 1);
+    // Sensitivity is the Hz span that fills the visual scale: lower span = more sensitive.
+    const visualSpan = Math.max(1, state.sensitivityHz || 1);
+    const visualDiff = signedDiff;
+    const ratio = clamp(visualDiff / visualSpan, -1, 1);
     const center = 50;
     const position = center + ratio * 50;
     const bar = $('indicatorBar');
@@ -161,7 +181,7 @@
         signedDiff > 0 ? 'var(--app-green)' : 'var(--app-yellow)';
     }
 
-    return clamp((Math.abs(visualDiff) / 250) * 100, 0, 100);
+    return clamp((Math.abs(ratio)) * 100, 0, 100);
   }
 
   function update3D(signedDiff, strengthPercent, isBalanced) {
@@ -193,6 +213,9 @@
     } else if (analysis && analysis.reason === 'no_confident_tone') {
       setStatus('الإشارة غير واضحة', 'error');
       setText('signalQualityNote', 'لم يتم اعتماد قمة ترددية موثوقة');
+    } else if (analysis && analysis.reason === 'environment_not_matched') {
+      setStatus('لم يتم التعرف على نمط تكات الجهاز', 'error');
+      setText('signalQualityNote', 'بيئة التردد تبحث عن تتابع واضح ومستمر للتكات');
     } else if (analysis && analysis.reason === 'signal_too_weak') {
       setStatus('الإشارة ضعيفة أو مفقودة', 'error');
       setText('signalQualityNote', 'انتظار إشارة أقوى');
@@ -220,8 +243,11 @@
     const current = analysis.frequency;
     state.currentFrequency = current;
     setText('currentFrequency', current.toFixed(2) + ' Hz');
-    setText('signalQualityNote',
-      'زمن نافذة القياس: ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms');
+    const environment = analysis.environment;
+    const trendLabels = { stable: 'تتابع مستقر', increasing: 'الفواصل تتزايد', decreasing: 'الفواصل تتناقص' };
+    setText('signalQualityNote', state.environmentEnabled && environment
+      ? 'بيئة التردد: ' + (trendLabels[environment.trend] || 'تم التعرف على التتابع')
+      : 'زمن نافذة القياس: ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms');
 
     if (state.referenceFrequency === null) {
       setText('referenceFrequency', 'غير محدد');
@@ -332,6 +358,7 @@
       externalSpeakerDiffAlert: state.bluetooth.externalSpeakerAlert
     });
     engine.setBandConfig(state.band);
+    engine.setEnvironmentEnabled(state.environmentEnabled);
 
     state.isRunning = true;
     state.currentFrequency = null;
@@ -523,7 +550,7 @@
       if (state.currentFrequency !== null && state.referenceFrequency !== null) {
         const diff = state.currentFrequency - state.referenceFrequency;
         const balanced = Math.abs(diff) <= state.toleranceHz;
-        const strength = clamp((Math.abs(diff) * (state.sensitivityHz / 250) / 250) * 100, 0, 100);
+        const strength = clamp((Math.abs(diff) / Math.max(1, state.sensitivityHz || 1)) * 100, 0, 100);
         renderer3D.setResponse(diff, strength, balanced);
       } else {
         renderer3D.setResponse(0, 0, true);
@@ -681,6 +708,19 @@
       if (state.isRunning) stopAnalysis();
       else startAnalysis();
     });
+
+    $('environmentToggleBtn').addEventListener('click', () => {
+      state.environmentEnabled = !state.environmentEnabled;
+      engine.setEnvironmentEnabled(state.environmentEnabled);
+      saveSettings();
+      updateEnvironmentButton();
+      if (state.isRunning) {
+        setStatus(state.environmentEnabled ? 'جاري البحث عن تتابع تكات الجهاز' : 'جاري تحليل الإشارة', 'balanced');
+        setText('signalQualityNote', state.environmentEnabled
+          ? 'انتظار تتابع واضح ومستمر للتكات'
+          : 'تم إيقاف تمييز بيئة التردد');
+      }
+    });
     $('setReferenceBtn').addEventListener('click', setReference);
 
     $('toleranceSlider').addEventListener('input', (event) => {
@@ -781,8 +821,10 @@
   async function init() {
     loadSettings();
     syncSettingsUI();
+    updateEnvironmentButton();
 
     engine.setBandConfig(state.band);
+    engine.setEnvironmentEnabled(state.environmentEnabled);
     engine.setBluetoothConfig({
       enabled: state.bluetooth.enabled,
       preventInternalMicFallback: true,
