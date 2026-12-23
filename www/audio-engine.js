@@ -220,7 +220,7 @@ class AudioFrequencyEngine {
         this.environmentPrev <= threshold && envelope > threshold;
       if (pulseStarted) {
         const gap = timeMs - this.environmentLastPulseTime;
-        if (gap >= 25 && gap <= 3000) {
+        if (this.environmentLastPulseTime === -Infinity || (gap >= 25 && gap <= 3000)) {
           this.environmentPulseTimes.push(timeMs);
           if (this.environmentPulseTimes.length > 9) this.environmentPulseTimes.shift();
           this.environmentLastPulseTime = timeMs;
