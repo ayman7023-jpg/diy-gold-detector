@@ -65,43 +65,62 @@ test('follows gradual changes in a real tone', () => {
   assert.ok(Math.abs(readings[2].frequency - 520) < 1.0);
 });
 
-test('a sudden large frequency step requires confirmation, then is accepted', () => {
+test('follows a sudden large frequency step immediately', () => {
   const engine = makeEngine(300, 2000);
   const first = engine.analyzeSamples(makeTone(engine, 500));
   assert.equal(first.hasSignal, true, JSON.stringify(first));
 
-  const transition = engine.analyzeSamples(makeTone(engine, 1600));
-  assert.equal(transition.hasSignal, false);
-  assert.equal(transition.reason, 'reacquiring');
-
-  const confirmed = engine.analyzeSamples(makeTone(engine, 1600, { phase: 0.2 }));
-  assert.equal(confirmed.hasSignal, true, JSON.stringify(confirmed));
-  assert.ok(Math.abs(confirmed.frequency - 1600) < 1.0);
+  const changed = engine.analyzeSamples(makeTone(engine, 1600));
+  assert.equal(changed.hasSignal, true, JSON.stringify(changed));
+  assert.ok(Math.abs(changed.frequency - 1600) < 1.0);
 });
 
-test('rejects broadband noise instead of inventing a tone', () => {
+test('reports the strongest spectral component of broadband noise without a multiple-tone rejection', () => {
   const engine = makeEngine(300, 2000);
   const noise = makeTone(engine, 0, { amplitude: 0, noiseAmplitude: 0.08 });
   const result = engine.analyzeSamples(noise);
 
-  assert.equal(result.hasSignal, false, JSON.stringify(result));
-  assert.ok([
-    'no_confident_tone',
-    'multiple_tones',
-    'peak_at_band_edge'
-  ].includes(result.reason));
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(result.frequency >= 300 && result.frequency <= 2000);
 });
 
-test('rejects two similarly strong tones as ambiguous', () => {
+test('accepts a complex sound and reports its strongest component', () => {
   const engine = makeEngine(300, 2000);
   const samples = makeTone(engine, 500, {
-    amplitude: 0.6,
-    secondTone: { frequency: 1200, amplitude: 0.6, phase: 0.4 }
+    amplitude: 0.35,
+    secondTone: { frequency: 1200, amplitude: 0.8, phase: 0.4 }
   });
   const result = engine.analyzeSamples(samples);
 
-  assert.equal(result.hasSignal, false, JSON.stringify(result));
-  assert.equal(result.reason, 'multiple_tones');
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(Math.abs(result.frequency - 1200) < 1.0,
+    'expected strongest component near 1200 Hz, got ' + result.frequency);
+});
+
+test('accepts a weak but measurable sound', () => {
+  const engine = makeEngine(300, 800);
+  const result = engine.analyzeSamples(makeTone(engine, 500, { amplitude: 0.0001 }));
+
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(Math.abs(result.frequency - 500) < 1.0);
+});
+
+test('accepts a human-voice-like harmonic sound instead of rejecting its harmonics', () => {
+  const engine = makeEngine(80, 1000);
+  const length = engine.windowSize;
+  const samples = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    const t = i / SAMPLE_RATE;
+    samples[i] =
+      0.2 * Math.sin(2 * Math.PI * 120 * t) +
+      0.8 * Math.sin(2 * Math.PI * 240 * t) +
+      0.3 * Math.sin(2 * Math.PI * 360 * t);
+  }
+  const result = engine.analyzeSamples(samples);
+
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(Math.abs(result.frequency - 240) < 1.0,
+    'expected strongest harmonic near 240 Hz, got ' + result.frequency);
 });
 
 test('supports sub-1 Hz analysis with a longer adaptive window', () => {
