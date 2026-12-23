@@ -193,9 +193,9 @@
       if(isBalanced){
         this.targetHeight=1; this.targetWidth=1; this.targetTilt=0; this.targetColor=[0.18,0.72,0.92];
       }else if(signedDiff>0){
-        this.targetHeight=1+strength*0.85; this.targetWidth=1+strength*0.18; this.targetTilt=strength*0.42; this.targetColor=[0.08,0.95,0.34];
+        this.targetHeight=1+strength*0.62; this.targetWidth=1+strength*0.18; this.targetTilt=strength*0.38; this.targetColor=[0.08,0.95,0.34];
       }else{
-        this.targetHeight=1-strength*0.48; this.targetWidth=1-strength*0.22; this.targetTilt=-strength*0.42; this.targetColor=[1.0,0.62,0.08];
+        this.targetHeight=1-strength*0.40; this.targetWidth=1-strength*0.18; this.targetTilt=-strength*0.38; this.targetColor=[1.0,0.62,0.08];
       }
     }
 
