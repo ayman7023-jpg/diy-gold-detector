@@ -188,7 +188,7 @@
     if (renderer3D && state.cameraMode === '3d') {
       const visibleStrength = isBalanced || state.sensitivityHz <= 0
         ? 0
-        : Math.max(12, strengthPercent);
+        : strengthPercent;
       renderer3D.setResponse(signedDiff, visibleStrength, isBalanced);
     }
   }
@@ -558,7 +558,7 @@
         const diff = state.currentFrequency - state.referenceFrequency;
         const balanced = Math.abs(diff) <= state.toleranceHz;
         const strength = clamp((Math.abs(diff) * (state.sensitivityHz / 250) / 50) * 100, 0, 100);
-        renderer3D.setResponse(diff, balanced || state.sensitivityHz <= 0 ? 0 : Math.max(12, strength), balanced);
+        renderer3D.setResponse(diff, balanced || state.sensitivityHz <= 0 ? 0 : strength, balanced);
       } else {
         renderer3D.setResponse(0, 0, true);
       }
