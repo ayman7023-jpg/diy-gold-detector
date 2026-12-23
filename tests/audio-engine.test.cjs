@@ -144,6 +144,7 @@ test('environment mode recognizes a sustained regular pulse train', () => {
   }
   engine._processEnvironmentSamples(samples);
   const assessment = engine.getEnvironmentAssessment();
+  assert.ok(assessment.pulseCount >= 5, JSON.stringify(assessment));
   assert.equal(assessment.matched, true, JSON.stringify(assessment));
   assert.equal(assessment.trend, 'stable');
 });
