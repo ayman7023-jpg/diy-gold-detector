@@ -149,6 +149,22 @@ test('environment mode recognizes a sustained regular pulse train', () => {
   assert.equal(assessment.trend, 'stable');
 });
 
+test('environment mode detects quiet pulse trains', () => {
+  const engine = makeEngine(300, 800);
+  engine.setEnvironmentEnabled(true);
+  const samples = new Float32Array(Math.round(SAMPLE_RATE * 1.7));
+  for (let pulse = 0; pulse < 9; pulse++) {
+    const start = Math.round((0.12 + pulse * 0.18) * SAMPLE_RATE);
+    for (let i = start; i < start + Math.round(0.025 * SAMPLE_RATE); i++) {
+      if (i < samples.length) samples[i] = 0.002 * Math.sin(2 * Math.PI * 500 * i / SAMPLE_RATE);
+    }
+  }
+  engine._processEnvironmentSamples(samples);
+  const assessment = engine.getEnvironmentAssessment();
+  assert.ok(assessment.pulseCount >= 5, JSON.stringify(assessment));
+  assert.equal(assessment.matched, true, JSON.stringify(assessment));
+});
+
 test('environment mode accepts gradually lengthening and shortening pulse intervals', () => {
   for (const direction of ['increasing', 'decreasing']) {
     const engine = makeEngine(300, 800);
