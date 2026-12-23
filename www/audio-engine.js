@@ -214,15 +214,16 @@ class AudioFrequencyEngine {
       const timeMs = (this.environmentSampleCount / this.sampleRate) * 1000;
       const threshold = Math.max(0.0012, this.environmentFloor * 1.75);
 
-      if (this.environmentPrev2 !== null && this.environmentPrev !== null &&
-          this.environmentPrev > this.environmentPrev2 &&
-          this.environmentPrev >= envelope && this.environmentPrev > threshold) {
-        const pulseTime = this.environmentPrevTime;
-        const gap = pulseTime - this.environmentLastPulseTime;
+      // A tick is registered at its envelope rising edge, not at a local
+      // maximum: short detector pulses can have a flat-topped RMS envelope.
+      const pulseStarted = this.environmentPrev !== null &&
+        this.environmentPrev <= threshold && envelope > threshold;
+      if (pulseStarted) {
+        const gap = timeMs - this.environmentLastPulseTime;
         if (gap >= 25 && gap <= 3000) {
-          this.environmentPulseTimes.push(pulseTime);
+          this.environmentPulseTimes.push(timeMs);
           if (this.environmentPulseTimes.length > 9) this.environmentPulseTimes.shift();
-          this.environmentLastPulseTime = pulseTime;
+          this.environmentLastPulseTime = timeMs;
         }
       }
 
