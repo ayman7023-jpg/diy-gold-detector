@@ -227,8 +227,10 @@ class AudioFrequencyEngine {
       }
 
       // Slow floor tracking follows ambient level without swallowing short pulses.
-      const floorTarget = Math.min(envelope, this.environmentFloor * 1.6);
-      this.environmentFloor += (floorTarget - this.environmentFloor) * 0.012;
+      // Track a continuous ambient tone quickly, but let short pulse peaks pass
+      // without raising the floor enough to hide the following pulse.
+      const floorAlpha = envelope > this.environmentFloor ? 0.08 : 0.02;
+      this.environmentFloor += (envelope - this.environmentFloor) * floorAlpha;
       this.environmentPrev2 = this.environmentPrev;
       this.environmentPrev = envelope;
       this.environmentPrevTime = timeMs;
@@ -247,6 +249,11 @@ class AudioFrequencyEngine {
     }
 
     const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+    const nowMs = (this.environmentSampleCount / this.sampleRate) * 1000;
+    const lastPulseAge = nowMs - times[times.length - 1];
+    if (lastPulseAge > Math.max(250, mean * 1.8)) {
+      return { enabled: true, matched: false, trend: 'stale', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
+    }
     const variance = intervals.reduce((sum, value) => sum + Math.pow(value - mean, 2), 0) / intervals.length;
     const cv = Math.sqrt(variance) / Math.max(1, mean);
     let rising = 0, falling = 0;
