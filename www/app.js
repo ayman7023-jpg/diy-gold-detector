@@ -159,10 +159,10 @@
   }
 
   function updateIndicator(signedDiff, isBalanced) {
-    // Sensitivity is the Hz span that fills the visual scale: lower span = more sensitive.
-    const visualSpan = Math.max(1, state.sensitivityHz || 1);
-    const visualDiff = signedDiff;
-    const ratio = clamp(visualDiff / visualSpan, -1, 1);
+    // Preserve the existing control direction: a higher sensitivity setting
+    // produces a larger visual response for the same frequency difference.
+    const visualGain = state.sensitivityHz / 250;
+    const ratio = clamp((signedDiff * visualGain) / 50, -1, 1);
     const center = 50;
     const position = center + ratio * 50;
     const bar = $('indicatorBar');
@@ -186,7 +186,9 @@
 
   function update3D(signedDiff, strengthPercent, isBalanced) {
     if (renderer3D && state.cameraMode === '3d') {
-      const visibleStrength = isBalanced ? 0 : Math.max(18, strengthPercent);
+      const visibleStrength = isBalanced || state.sensitivityHz <= 0
+        ? 0
+        : Math.max(12, strengthPercent);
       renderer3D.setResponse(signedDiff, visibleStrength, isBalanced);
     }
   }
