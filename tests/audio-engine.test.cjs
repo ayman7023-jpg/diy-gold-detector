@@ -130,3 +130,43 @@ test('clears the tracked frequency after repeated invalid windows', () => {
   assert.equal(secondInvalid.hasSignal, false);
   assert.equal(engine.trackedFreq, null);
 });
+
+
+test('environment mode recognizes a sustained regular pulse train', () => {
+  const engine = makeEngine(300, 800);
+  engine.setEnvironmentEnabled(true);
+  const samples = new Float32Array(SAMPLE_RATE * 2);
+  for (let pulse = 0; pulse < 9; pulse++) {
+    const start = Math.round((0.12 + pulse * 0.18) * SAMPLE_RATE);
+    for (let i = start; i < start + Math.round(0.025 * SAMPLE_RATE); i++) {
+      if (i < samples.length) samples[i] = 0.65 * Math.sin(2 * Math.PI * 500 * i / SAMPLE_RATE);
+    }
+  }
+  engine._processEnvironmentSamples(samples);
+  const assessment = engine.getEnvironmentAssessment();
+  assert.equal(assessment.matched, true, JSON.stringify(assessment));
+  assert.equal(assessment.trend, 'stable');
+});
+
+test('environment mode accepts gradually lengthening and shortening pulse intervals', () => {
+  for (const direction of ['increasing', 'decreasing']) {
+    const engine = makeEngine(300, 800);
+    engine.setEnvironmentEnabled(true);
+    const intervals = direction === 'increasing' ? [120, 135, 150, 165, 180, 195] : [195, 180, 165, 150, 135, 120];
+    const pulseTimes = [100];
+    for (const interval of intervals) pulseTimes.push(pulseTimes[pulseTimes.length - 1] + interval);
+    engine.environmentPulseTimes = pulseTimes;
+    const assessment = engine.getEnvironmentAssessment();
+    assert.equal(assessment.matched, true, JSON.stringify(assessment));
+    assert.equal(assessment.trend, direction);
+  }
+});
+
+test('a continuous unmodulated tone is not mistaken for a pulse train', () => {
+  const engine = makeEngine(300, 800);
+  engine.setEnvironmentEnabled(true);
+  const samples = new Float32Array(SAMPLE_RATE);
+  for (let i = 0; i < samples.length; i++) samples[i] = 0.5 * Math.sin(2 * Math.PI * 500 * i / SAMPLE_RATE);
+  engine._processEnvironmentSamples(samples);
+  assert.equal(engine.getEnvironmentAssessment().matched, false);
+});
