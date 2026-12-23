@@ -35,6 +35,11 @@ self.onmessage = (event) => {
     return;
   }
 
+  if (message.type === 'set-environment') {
+    engine.setEnvironmentEnabled(Boolean(message.enabled));
+    return;
+  }
+
   if (message.type === 'samples' && message.buffer instanceof ArrayBuffer) {
     engine.pushSamples(new Float32Array(message.buffer));
   }
