@@ -56,11 +56,10 @@
       this.canvas=canvas;
       this.gl=canvas.getContext('webgl',{alpha:true,antialias:true,depth:true,powerPreference:'low-power'});
       if (!this.gl) throw new Error('WebGL is unavailable');
-      this.targetHeight=1; this.currentHeight=1;
-      this.targetWidth=1; this.currentWidth=1;
+      // The model is born from zero only when a frequency deviation exists.
+      this.targetScale=0; this.currentScale=0;
       this.targetTilt=0; this.currentTilt=0;
-      this.targetColor=[0.18,0.72,0.92];
-      this.currentColor=[0.18,0.72,0.92];
+      this.targetColor=[0.18,0.72,0.92]; this.currentColor=[0.18,0.72,0.92];
       this.rotation=0; this.running=true; this.frameHandle=0;
 
       this.program=this._createProgram();
@@ -108,8 +107,9 @@
         '  vec3 normal=normalize(vNormal);',
         '  vec3 lightDir=normalize(vec3(-0.45,0.8,0.55));',
         '  float diffuse=max(dot(normal,lightDir),0.0);',
-        '  vec3 color=uColor*(0.22+0.72*diffuse);',
-        '  gl_FragColor=vec4(color,0.94);',
+        '  float rim=pow(1.0-abs(normal.z),2.2);',
+        '  vec3 color=uColor*(0.30+0.72*diffuse)+uColor*rim*0.48;',
+        '  gl_FragColor=vec4(color,0.97);',
         '}'
       ].join('\n');
 
@@ -142,41 +142,25 @@
         }
       };
 
-      // Circular base disk and short cylindrical wall.
-      const segments=64, radius=0.84, yTop=0.12, yBottom=0.015;
-      const centerTop=[0,yTop,0];
-      for(let i=0;i<segments;i++){
-        const a0=(i/segments)*Math.PI*2, a1=((i+1)/segments)*Math.PI*2;
-        const p0=[Math.cos(a0)*radius,yTop,Math.sin(a0)*radius];
-        const p1=[Math.cos(a1)*radius,yTop,Math.sin(a1)*radius];
-        const q0=[p0[0],yBottom,p0[2]], q1=[p1[0],yBottom,p1[2]];
-        addTriangle(centerTop,p0,p1);
-        addTriangle(p0,q0,q1);
-        addTriangle(p0,q1,p1);
-      }
-
-      // Arched-pyramidal shell: a round footprint, curved ribs and a raised crown.
-      const levels=[
-        {radius:0.82,y:0.12},{radius:0.78,y:0.40},{radius:0.66,y:0.73},
-        {radius:0.48,y:1.03},{radius:0.25,y:1.29},{radius:0.06,y:1.46},{radius:0,y:1.50}
-      ];
-      const shellSegments=48;
-      for(let level=0;level<levels.length-1;level++){
-        const lower=levels[level], upper=levels[level+1];
-        for(let i=0;i<shellSegments;i++){
-          const a0=(i/shellSegments)*Math.PI*2, a1=((i+1)/shellSegments)*Math.PI*2;
-          const ridge0=1+0.055*Math.cos(a0*8)*(1-lower.y/1.5);
-          const ridge1=1+0.055*Math.cos(a1*8)*(1-lower.y/1.5);
-          const p00=[Math.cos(a0)*lower.radius*ridge0,lower.y,Math.sin(a0)*lower.radius*ridge0];
-          const p01=[Math.cos(a1)*lower.radius*ridge1,lower.y,Math.sin(a1)*lower.radius*ridge1];
-          const p10=[Math.cos(a0)*upper.radius,upper.y,Math.sin(a0)*upper.radius];
-          const p11=[Math.cos(a1)*upper.radius,upper.y,Math.sin(a1)*upper.radius];
+      // Smooth luminous half-sphere with a fine circular foot ring.
+      // The whole object is scaled together so it truly disappears at zero.
+      const segments=72, rings=28, baseY=0.05, domeRadius=0.76, domeHeight=1.18;
+      for(let row=0;row<rings;row++){
+        const t0=(row/rings)*(Math.PI/2), t1=((row+1)/rings)*(Math.PI/2);
+        const r0=Math.cos(t0)*domeRadius, r1=Math.cos(t1)*domeRadius;
+        const y0=baseY+Math.sin(t0)*domeHeight, y1=baseY+Math.sin(t1)*domeHeight;
+        for(let i=0;i<segments;i++){
+          const a0=(i/segments)*Math.PI*2, a1=((i+1)/segments)*Math.PI*2;
+          const p00=[Math.cos(a0)*r0,y0,Math.sin(a0)*r0];
+          const p01=[Math.cos(a1)*r0,y0,Math.sin(a1)*r0];
+          const p10=[Math.cos(a0)*r1,y1,Math.sin(a0)*r1];
+          const p11=[Math.cos(a1)*r1,y1,Math.sin(a1)*r1];
           addTriangle(p00,p10,p11); addTriangle(p00,p11,p01);
         }
       }
 
-      // Thin circular rim around the base.
-      const outer=0.88, inner=0.80, ringY=0.13;
+      // Thin metallic-looking circular ring under the dome.
+      const outer=0.82, inner=0.75, ringY=0.045;
       for(let i=0;i<segments;i++){
         const a0=(i/segments)*Math.PI*2, a1=((i+1)/segments)*Math.PI*2;
         const o0=[Math.cos(a0)*outer,ringY,Math.sin(a0)*outer];
@@ -190,12 +174,19 @@
 
     setResponse(signedDiff,strengthPercent,isBalanced) {
       const strength=Math.max(0,Math.min(1,Number(strengthPercent)/100||0));
-      if(isBalanced){
-        this.targetHeight=1; this.targetWidth=1; this.targetTilt=0; this.targetColor=[0.18,0.72,0.92];
-      }else if(signedDiff>0){
-        this.targetHeight=1+strength*0.62; this.targetWidth=1+strength*0.18; this.targetTilt=strength*0.38; this.targetColor=[0.08,0.95,0.34];
+      if(isBalanced || strengthPercent <= 0){
+        this.targetScale=0; this.targetTilt=0; this.targetColor=[0.18,0.72,0.92];
       }else{
-        this.targetHeight=1-strength*0.40; this.targetWidth=1-strength*0.18; this.targetTilt=-strength*0.38; this.targetColor=[1.0,0.62,0.08];
+        // A tiny seed appears immediately outside tolerance, then grows smoothly
+        // in direct proportion to the measured deviation and sensitivity.
+        this.targetScale=0.12+(strength*0.88);
+        if(signedDiff>0){
+          this.targetTilt=strength*0.18;
+          this.targetColor=[0.08,0.95,0.34];
+        }else{
+          this.targetTilt=-strength*0.18;
+          this.targetColor=[1.0,0.62,0.12];
+        }
       }
     }
 
@@ -211,19 +202,18 @@
     _render(){
       if(!this.running)return;
       const gl=this.gl, aspect=this._resize();
-      this.currentHeight+=(this.targetHeight-this.currentHeight)*0.14;
-      this.currentWidth+=(this.targetWidth-this.currentWidth)*0.14;
-      this.currentTilt+=(this.targetTilt-this.currentTilt)*0.14;
+      this.currentScale+=(this.targetScale-this.currentScale)*0.16;
+      this.currentTilt+=(this.targetTilt-this.currentTilt)*0.16;
       for(let i=0;i<3;i++)this.currentColor[i]+=(this.targetColor[i]-this.currentColor[i])*0.09;
       this.rotation+=0.0014;
 
       const projection=perspective(0.78,aspect,0.1,30);
       const view=lookAt([0,2.25,4.2],[0,0.72,0],[0,1,0]);
       const responseScale=new Float32Array([
-        this.currentWidth,0,0,0,
-        0,this.currentHeight,0,0,
-        0,0,this.currentWidth,0,
-        0,0.08*(1-this.currentHeight),0,1
+        this.currentScale,0,0,0,
+        0,this.currentScale,0,0,
+        0,0,this.currentScale,0,
+        0,0.02*this.currentScale,0,1
       ]);
       const model=multiply4(rotationY(this.rotation),multiply4(rotationZ(this.currentTilt),responseScale));
       const mvp=multiply4(projection,multiply4(view,model));
