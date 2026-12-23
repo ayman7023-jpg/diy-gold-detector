@@ -38,7 +38,7 @@ class AudioFrequencyEngine {
     this.writeIndex = 0;
     this.samplesWritten = 0;
     this.samplesSinceLastHop = 0;
-    this.minSignalRms = 0.0005;
+    this.minSignalRms = 0.00005;
 
     this.bandConfig = {
       enabled: false,
@@ -60,7 +60,7 @@ class AudioFrequencyEngine {
     this.environmentSampleCount = 0;
     this.environmentBinCount = 0;
     this.environmentBinSquares = 0;
-    this.environmentFloor = 0.0005;
+    this.environmentFloor = 0.00005;
     this.environmentPrev2 = null;
     this.environmentPrev = null;
     this.environmentPrevTime = 0;
@@ -97,7 +97,7 @@ class AudioFrequencyEngine {
         if (message.type !== 'analysis') return;
         const result = message.result;
         if (!result) return;
-        this.trackedFreq = result.hasSignal ? result.frequency : null;
+        if (result.hasSignal) this.trackedFreq = result.frequency;
         if (typeof this.onAnalysis === 'function') this.onAnalysis(result);
       };
       this.dspWorker.onerror = () => {
@@ -184,7 +184,7 @@ class AudioFrequencyEngine {
     this.environmentSampleCount = 0;
     this.environmentBinCount = 0;
     this.environmentBinSquares = 0;
-    this.environmentFloor = 0.0005;
+    this.environmentFloor = 0.00005;
     this.environmentPrev2 = null;
     this.environmentPrev = null;
     this.environmentPrevTime = 0;
@@ -212,7 +212,7 @@ class AudioFrequencyEngine {
 
       const envelope = Math.sqrt(this.environmentBinSquares / this.environmentBinCount);
       const timeMs = (this.environmentSampleCount / this.sampleRate) * 1000;
-      const threshold = Math.max(0.0012, this.environmentFloor * 1.75);
+      const threshold = Math.max(0.00012, this.environmentFloor * 1.35);
 
       // A tick is registered at its envelope rising edge, not at a local
       // maximum: short detector pulses can have a flat-topped RMS envelope.
@@ -220,7 +220,7 @@ class AudioFrequencyEngine {
         this.environmentPrev <= threshold && envelope > threshold;
       if (pulseStarted) {
         const gap = timeMs - this.environmentLastPulseTime;
-        if (this.environmentLastPulseTime === -Infinity || (gap >= 25 && gap <= 3000)) {
+        if (this.environmentLastPulseTime === -Infinity || (gap >= 15 && gap <= 5000)) {
           this.environmentPulseTimes.push(timeMs);
           if (this.environmentPulseTimes.length > 9) this.environmentPulseTimes.shift();
           this.environmentLastPulseTime = timeMs;
@@ -245,14 +245,14 @@ class AudioFrequencyEngine {
     const times = this.environmentPulseTimes;
     const intervals = [];
     for (let i = 1; i < times.length; i++) intervals.push(times[i] - times[i - 1]);
-    if (intervals.length < 4) {
+    if (intervals.length < 3) {
       return { enabled: true, matched: false, trend: 'searching', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
     }
 
     const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
     const nowMs = (this.environmentSampleCount / this.sampleRate) * 1000;
     const lastPulseAge = nowMs - times[times.length - 1];
-    if (lastPulseAge > Math.max(250, mean * 1.8)) {
+    if (lastPulseAge > Math.max(400, mean * 2.5)) {
       return { enabled: true, matched: false, trend: 'stale', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
     }
     const variance = intervals.reduce((sum, value) => sum + Math.pow(value - mean, 2), 0) / intervals.length;
@@ -260,17 +260,17 @@ class AudioFrequencyEngine {
     let rising = 0, falling = 0;
     for (let i = 1; i < intervals.length; i++) {
       const delta = intervals[i] - intervals[i - 1];
-      if (delta > mean * 0.015) rising++;
-      else if (delta < -mean * 0.015) falling++;
+      if (delta > mean * 0.01) rising++;
+      else if (delta < -mean * 0.01) falling++;
     }
     const comparisons = Math.max(1, intervals.length - 1);
     const netChange = intervals[intervals.length - 1] - intervals[0];
     let trend = 'stable';
-    if (netChange > mean * 0.08 && rising / comparisons >= 0.67) trend = 'increasing';
-    else if (netChange < -mean * 0.08 && falling / comparisons >= 0.67) trend = 'decreasing';
-    const trendConsistent = trend === 'stable' ? cv <= 0.24 : cv <= 0.38;
-    const matched = trendConsistent && mean >= 25 && mean <= 3000;
-    const confidence = Math.max(0, Math.min(1, (1 - cv / (trend === 'stable' ? 0.32 : 0.48))));
+    if (netChange > mean * 0.04 && rising / comparisons >= 0.5) trend = 'increasing';
+    else if (netChange < -mean * 0.04 && falling / comparisons >= 0.5) trend = 'decreasing';
+    const trendConsistent = trend === 'stable' ? cv <= 0.38 : cv <= 0.55;
+    const matched = trendConsistent && mean >= 15 && mean <= 5000;
+    const confidence = Math.max(0, Math.min(1, (1 - cv / (trend === 'stable' ? 0.48 : 0.65))));
     return { enabled: true, matched, trend: matched ? trend : 'irregular', pulseCount: times.length, intervalCount: intervals.length, meanIntervalMs: mean, cv, confidence };
   }
 
@@ -683,7 +683,7 @@ class AudioFrequencyEngine {
       }
     }
 
-    if (peakBin <= minBin || peakBin >= maxBin || peakMag <= 1e-9) {
+    if (peakBin < 0 || peakMag <= 1e-12) {
       return this._invalidResult('peak_at_band_edge', {
         rms,
         peakBin,
@@ -691,6 +691,9 @@ class AudioFrequencyEngine {
       });
     }
 
+    // Any audible sound is measurable: select its strongest spectral component.
+    // Multiple peaks are normal in speech, music and other complex sounds; they
+    // are not grounds for rejecting the entire frame.
     let secondPeak = 0;
     for (let k = minBin + 1; k < maxBin; k++) {
       if (Math.abs(k - peakBin) <= 2) continue;
@@ -704,28 +707,18 @@ class AudioFrequencyEngine {
     const peakToMean = peakMag / Math.max(1e-12, meanMagnitude);
     const secondaryRatio = secondPeak / Math.max(1e-12, peakMag);
 
-    if (peakToMean < 4.5) {
-      return this._invalidResult('no_confident_tone', {
-        rms, peakToMean, secondaryRatio
-      });
-    }
-
-    // Two similarly strong, separated spectral peaks are ambiguous. Do not guess.
-    if (secondaryRatio >= 0.82) {
-      return this._invalidResult('multiple_tones', {
-        rms, peakToMean, secondaryRatio
-      });
-    }
-
-    const left = Math.log(this.spectrum[peakBin - 1] + 1e-12);
-    const center = Math.log(this.spectrum[peakBin] + 1e-12);
-    const right = Math.log(this.spectrum[peakBin + 1] + 1e-12);
-    const denominator = left - (2 * center) + right;
     let correction = 0;
-    if (Math.abs(denominator) > 1e-12) {
-      correction = 0.5 * (left - right) / denominator;
+    // Interpolate only when the peak has neighbours inside the selected band.
+    if (peakBin > minBin && peakBin < maxBin) {
+      const left = Math.log(this.spectrum[peakBin - 1] + 1e-12);
+      const center = Math.log(this.spectrum[peakBin] + 1e-12);
+      const right = Math.log(this.spectrum[peakBin + 1] + 1e-12);
+      const denominator = left - (2 * center) + right;
+      if (Math.abs(denominator) > 1e-12) {
+        correction = 0.5 * (left - right) / denominator;
+      }
+      correction = Math.max(-0.5, Math.min(0.5, correction));
     }
-    correction = Math.max(-0.5, Math.min(0.5, correction));
 
     const frequency = (peakBin + correction) * this.sampleRate / N;
     if (!Number.isFinite(frequency) || frequency < minHz || frequency > maxHz) {
@@ -741,33 +734,8 @@ class AudioFrequencyEngine {
 
     this.invalidWindows = 0;
 
-    // A large apparent step is not automatically rejected. Require a second
-    // consistent frame so a transient/noise peak cannot instantly replace the lock.
-    if (this.trackedFreq !== null) {
-      const jumpLimit = Math.max(50, this.trackedFreq * 0.12);
-      if (Math.abs(frequency - this.trackedFreq) > jumpLimit) {
-        const matchTolerance = Math.max(
-          (this.sampleRate / N) * 1.5,
-          frequency * 0.003
-        );
-
-        if (this.jumpCandidate !== null &&
-            Math.abs(frequency - this.jumpCandidate) <= matchTolerance) {
-          this.jumpCandidateCount++;
-        } else {
-          this.jumpCandidate = frequency;
-          this.jumpCandidateCount = 1;
-        }
-
-        if (this.jumpCandidateCount < this.jumpConfirmFrames) {
-          return this._invalidResult('reacquiring', {
-            rms, candidateFrequency: frequency, previousFrequency: this.trackedFreq,
-            peakToMean, secondaryRatio
-          });
-        }
-      }
-    }
-
+    // Do not gate frequency changes by jump size or require confirmation:
+    // the normal mode must follow both small and large changes immediately.
     this.trackedFreq = frequency;
     this.jumpCandidate = null;
     this.jumpCandidateCount = 0;
