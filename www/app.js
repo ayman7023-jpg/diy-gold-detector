@@ -217,6 +217,7 @@
     } else if (analysis && analysis.reason === 'environment_not_matched') {
       setStatus('لم يتم التعرف على نمط تكات الجهاز', 'error');
       setText('signalQualityNote', 'بيئة التردد تبحث عن تتابع واضح ومستمر للتكات');
+      setText('environmentStatus', 'لم يثبت التتابع بعد — جارٍ فحص انتظام الفواصل الزمنية');
     } else if (analysis && analysis.reason === 'signal_too_weak') {
       setStatus('الإشارة ضعيفة أو مفقودة', 'error');
       setText('signalQualityNote', 'انتظار إشارة أقوى');
@@ -249,6 +250,9 @@
     setText('signalQualityNote', state.environmentEnabled && environment
       ? 'بيئة التردد: ' + (trendLabels[environment.trend] || 'تم التعرف على التتابع')
       : 'زمن نافذة القياس: ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms');
+    if (state.environmentEnabled && environment && environment.matched) {
+      setText('environmentStatus', 'تم التعرف على ' + (trendLabels[environment.trend] || 'تتابع تكات') + ' — الإشارة مقبولة للتحليل');
+    }
 
     if (state.referenceFrequency === null) {
       setText('referenceFrequency', 'غير محدد');
