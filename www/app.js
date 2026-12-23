@@ -557,8 +557,8 @@
       if (state.currentFrequency !== null && state.referenceFrequency !== null) {
         const diff = state.currentFrequency - state.referenceFrequency;
         const balanced = Math.abs(diff) <= state.toleranceHz;
-        const strength = clamp((Math.abs(diff) / Math.max(1, state.sensitivityHz || 1)) * 100, 0, 100);
-        renderer3D.setResponse(diff, strength, balanced);
+        const strength = clamp((Math.abs(diff) * (state.sensitivityHz / 250) / 50) * 100, 0, 100);
+        renderer3D.setResponse(diff, balanced || state.sensitivityHz <= 0 ? 0 : Math.max(12, strength), balanced);
       } else {
         renderer3D.setResponse(0, 0, true);
       }
