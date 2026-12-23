@@ -60,7 +60,8 @@ class AudioFrequencyEngine {
     this.environmentSampleCount = 0;
     this.environmentBinCount = 0;
     this.environmentBinSquares = 0;
-    this.environmentFloor = 0.0005;
+    this.environmentFloor = 0.00015;
+    this.environmentGateOpen = false;
     this.environmentPrev2 = null;
     this.environmentPrev = null;
     this.environmentPrevTime = 0;
@@ -184,7 +185,8 @@ class AudioFrequencyEngine {
     this.environmentSampleCount = 0;
     this.environmentBinCount = 0;
     this.environmentBinSquares = 0;
-    this.environmentFloor = 0.0005;
+    this.environmentFloor = 0.00015;
+    this.environmentGateOpen = false;
     this.environmentPrev2 = null;
     this.environmentPrev = null;
     this.environmentPrevTime = 0;
@@ -212,26 +214,31 @@ class AudioFrequencyEngine {
 
       const envelope = Math.sqrt(this.environmentBinSquares / this.environmentBinCount);
       const timeMs = (this.environmentSampleCount / this.sampleRate) * 1000;
-      const threshold = Math.max(0.0012, this.environmentFloor * 1.75);
 
-      // A tick is registered at its envelope rising edge, not at a local
-      // maximum: short detector pulses can have a flat-topped RMS envelope.
-      const pulseStarted = this.environmentPrev !== null &&
-        this.environmentPrev <= threshold && envelope > threshold;
+      // Adaptive Schmitt trigger: a low absolute floor admits quiet detector
+      // audio, while the tracked ambient floor prevents room noise from opening
+      // the gate. Separate open/close levels avoid repeated edges near threshold.
+      const openThreshold = Math.max(0.00012, this.environmentFloor * 1.85);
+      const closeThreshold = Math.max(0.00007, this.environmentFloor * 1.30);
+      const pulseStarted = !this.environmentGateOpen && envelope >= openThreshold;
       if (pulseStarted) {
+        this.environmentGateOpen = true;
         const gap = timeMs - this.environmentLastPulseTime;
         if (this.environmentLastPulseTime === -Infinity || (gap >= 25 && gap <= 3000)) {
           this.environmentPulseTimes.push(timeMs);
           if (this.environmentPulseTimes.length > 9) this.environmentPulseTimes.shift();
           this.environmentLastPulseTime = timeMs;
         }
+      } else if (this.environmentGateOpen && envelope <= closeThreshold) {
+        this.environmentGateOpen = false;
       }
 
-      // Slow floor tracking follows ambient level without swallowing short pulses.
-      // Track a continuous ambient tone quickly, but let short pulse peaks pass
-      // without raising the floor enough to hide the following pulse.
-      const floorAlpha = envelope > this.environmentFloor ? 0.08 : 0.02;
+      // Follow quiet background changes, but do not let brief pulse peaks lift
+      // the noise floor and mask the next weak pulse.
+      const floorAlpha = envelope > this.environmentFloor ? 0.003 : 0.035;
       this.environmentFloor += (envelope - this.environmentFloor) * floorAlpha;
+      this.environmentFloor = Math.max(0.00004, Math.min(0.02, this.environmentFloor));
+
       this.environmentPrev2 = this.environmentPrev;
       this.environmentPrev = envelope;
       this.environmentPrevTime = timeMs;
@@ -245,7 +252,7 @@ class AudioFrequencyEngine {
     const times = this.environmentPulseTimes;
     const intervals = [];
     for (let i = 1; i < times.length; i++) intervals.push(times[i] - times[i - 1]);
-    if (intervals.length < 4) {
+    if (intervals.length < 3) {
       return { enabled: true, matched: false, trend: 'searching', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
     }
 
@@ -268,9 +275,9 @@ class AudioFrequencyEngine {
     let trend = 'stable';
     if (netChange > mean * 0.08 && rising / comparisons >= 0.67) trend = 'increasing';
     else if (netChange < -mean * 0.08 && falling / comparisons >= 0.67) trend = 'decreasing';
-    const trendConsistent = trend === 'stable' ? cv <= 0.24 : cv <= 0.38;
+    const trendConsistent = trend === 'stable' ? cv <= 0.30 : cv <= 0.45;
     const matched = trendConsistent && mean >= 25 && mean <= 3000;
-    const confidence = Math.max(0, Math.min(1, (1 - cv / (trend === 'stable' ? 0.32 : 0.48))));
+    const confidence = Math.max(0, Math.min(1, (1 - cv / (trend === 'stable' ? 0.38 : 0.55))));
     return { enabled: true, matched, trend: matched ? trend : 'irregular', pulseCount: times.length, intervalCount: intervals.length, meanIntervalMs: mean, cv, confidence };
   }
 
