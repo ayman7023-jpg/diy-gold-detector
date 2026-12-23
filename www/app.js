@@ -35,6 +35,9 @@
   let cameraStream = null;
   let renderer3D = null;
   let lastVibrationAt = 0;
+  // Briefly retain the last valid reading across isolated noisy FFT windows.
+  let invalidAnalysisSince = null;
+  const SIGNAL_HOLD_MS = 700;
   let wakeLock = null;
   let cameraStartPromise = null;
 
@@ -303,6 +306,19 @@
   }
 
   function handleAudioAnalysis(analysis) {
+    const valid = analysis && analysis.hasSignal &&
+      typeof analysis.frequency === 'number' && Number.isFinite(analysis.frequency);
+
+    // Do not let a single weak/noisy analysis frame make a steady live reading
+    // blink off. This applies only to ordinary frequency mode; environment
+    // matching keeps its explicit pulse-train gate unchanged.
+    if (!valid && !state.environmentEnabled) {
+      if (invalidAnalysisSince === null) invalidAnalysisSince = performance.now();
+      if (performance.now() - invalidAnalysisSince < SIGNAL_HOLD_MS) return;
+    } else if (valid) {
+      invalidAnalysisSince = null;
+    }
+
     renderAnalysis(analysis);
   }
 
