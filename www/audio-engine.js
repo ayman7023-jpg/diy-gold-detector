@@ -108,7 +108,8 @@ class AudioFrequencyEngine {
       this.dspWorker.postMessage({
         type: 'init',
         sampleRate: this.sampleRate,
-        bandConfig: this.bandConfig
+        bandConfig: this.bandConfig,
+        environmentEnabled: this.environmentEnabled
       });
       return true;
     } catch (_) {
