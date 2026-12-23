@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diy-gold-detector-raw-v5';
+const CACHE_NAME = 'diy-gold-detector-raw-v6';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
