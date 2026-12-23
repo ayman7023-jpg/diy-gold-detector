@@ -55,6 +55,18 @@ class AudioFrequencyEngine {
     this.jumpConfirmFrames = 2;
     this.invalidWindows = 0;
 
+    this.environmentEnabled = false;
+    this.environmentBinSamples = Math.max(80, Math.round(this.sampleRate * 0.005));
+    this.environmentSampleCount = 0;
+    this.environmentBinCount = 0;
+    this.environmentBinSquares = 0;
+    this.environmentFloor = 0.0005;
+    this.environmentPrev2 = null;
+    this.environmentPrev = null;
+    this.environmentPrevTime = 0;
+    this.environmentPulseTimes = [];
+    this.environmentLastPulseTime = -Infinity;
+
     this.onAnalysis = null;
     this.onError = null;
 
@@ -163,6 +175,94 @@ class AudioFrequencyEngine {
     this.jumpCandidate = null;
     this.jumpCandidateCount = 0;
     this.invalidWindows = 0;
+    this._resetEnvironmentTracker();
+  }
+
+  _resetEnvironmentTracker() {
+    this.environmentBinSamples = Math.max(80, Math.round(this.sampleRate * 0.005));
+    this.environmentSampleCount = 0;
+    this.environmentBinCount = 0;
+    this.environmentBinSquares = 0;
+    this.environmentFloor = 0.0005;
+    this.environmentPrev2 = null;
+    this.environmentPrev = null;
+    this.environmentPrevTime = 0;
+    this.environmentPulseTimes = [];
+    this.environmentLastPulseTime = -Infinity;
+  }
+
+  setEnvironmentEnabled(enabled) {
+    this.environmentEnabled = Boolean(enabled);
+    this._resetEnvironmentTracker();
+    if (this.dspWorker) {
+      this.dspWorker.postMessage({ type: 'set-environment', enabled: this.environmentEnabled });
+    }
+  }
+
+  _processEnvironmentSamples(chunk) {
+    if (!this.environmentEnabled || !chunk) return;
+    const binSize = this.environmentBinSamples;
+    for (let i = 0; i < chunk.length; i++) {
+      const sample = chunk[i];
+      this.environmentBinSquares += sample * sample;
+      this.environmentBinCount++;
+      this.environmentSampleCount++;
+      if (this.environmentBinCount < binSize) continue;
+
+      const envelope = Math.sqrt(this.environmentBinSquares / this.environmentBinCount);
+      const timeMs = (this.environmentSampleCount / this.sampleRate) * 1000;
+      const threshold = Math.max(0.0012, this.environmentFloor * 1.75);
+
+      if (this.environmentPrev2 !== null && this.environmentPrev !== null &&
+          this.environmentPrev > this.environmentPrev2 &&
+          this.environmentPrev >= envelope && this.environmentPrev > threshold) {
+        const pulseTime = this.environmentPrevTime;
+        const gap = pulseTime - this.environmentLastPulseTime;
+        if (gap >= 25 && gap <= 3000) {
+          this.environmentPulseTimes.push(pulseTime);
+          if (this.environmentPulseTimes.length > 9) this.environmentPulseTimes.shift();
+          this.environmentLastPulseTime = pulseTime;
+        }
+      }
+
+      // Slow floor tracking follows ambient level without swallowing short pulses.
+      const floorTarget = Math.min(envelope, this.environmentFloor * 1.6);
+      this.environmentFloor += (floorTarget - this.environmentFloor) * 0.012;
+      this.environmentPrev2 = this.environmentPrev;
+      this.environmentPrev = envelope;
+      this.environmentPrevTime = timeMs;
+      this.environmentBinCount = 0;
+      this.environmentBinSquares = 0;
+    }
+  }
+
+  getEnvironmentAssessment() {
+    if (!this.environmentEnabled) return { enabled: false, matched: true, trend: 'off', confidence: 1 };
+    const times = this.environmentPulseTimes;
+    const intervals = [];
+    for (let i = 1; i < times.length; i++) intervals.push(times[i] - times[i - 1]);
+    if (intervals.length < 4) {
+      return { enabled: true, matched: false, trend: 'searching', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
+    }
+
+    const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+    const variance = intervals.reduce((sum, value) => sum + Math.pow(value - mean, 2), 0) / intervals.length;
+    const cv = Math.sqrt(variance) / Math.max(1, mean);
+    let rising = 0, falling = 0;
+    for (let i = 1; i < intervals.length; i++) {
+      const delta = intervals[i] - intervals[i - 1];
+      if (delta > mean * 0.015) rising++;
+      else if (delta < -mean * 0.015) falling++;
+    }
+    const comparisons = Math.max(1, intervals.length - 1);
+    const netChange = intervals[intervals.length - 1] - intervals[0];
+    let trend = 'stable';
+    if (netChange > mean * 0.08 && rising / comparisons >= 0.67) trend = 'increasing';
+    else if (netChange < -mean * 0.08 && falling / comparisons >= 0.67) trend = 'decreasing';
+    const trendConsistent = trend === 'stable' ? cv <= 0.24 : cv <= 0.38;
+    const matched = trendConsistent && mean >= 25 && mean <= 3000;
+    const confidence = Math.max(0, Math.min(1, (1 - cv / (trend === 'stable' ? 0.32 : 0.48))));
+    return { enabled: true, matched, trend: matched ? trend : 'irregular', pulseCount: times.length, intervalCount: intervals.length, meanIntervalMs: mean, cv, confidence };
   }
 
   setBandConfig(config) {
@@ -465,6 +565,7 @@ class AudioFrequencyEngine {
   }
 
   pushSamples(chunk) {
+    this._processEnvironmentSamples(chunk);
     for (let i = 0; i < chunk.length; i++) {
       this.ringBuffer[this.writeIndex] = chunk[i];
       this.writeIndex = (this.writeIndex + 1) % this.windowSize;
@@ -622,6 +723,13 @@ class AudioFrequencyEngine {
       return this._invalidResult('frequency_out_of_band', { rms, frequency });
     }
 
+    const environment = this.getEnvironmentAssessment();
+    if (this.environmentEnabled && !environment.matched) {
+      return this._invalidResult('environment_not_matched', {
+        rms, frequency, peakToMean, secondaryRatio, environment
+      });
+    }
+
     this.invalidWindows = 0;
 
     // A large apparent step is not automatically rejected. Require a second
@@ -671,7 +779,8 @@ class AudioFrequencyEngine {
       peakToMean,
       secondaryRatio,
       confidence: Math.max(0, Math.min(1, (peakToMean - 1) / 12)) *
-        Math.max(0, Math.min(1, 1 - secondaryRatio))
+        Math.max(0, Math.min(1, 1 - secondaryRatio)),
+      environment
     };
   }
 
