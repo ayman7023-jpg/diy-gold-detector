@@ -57,6 +57,7 @@
       this.gl=canvas.getContext('webgl',{alpha:true,antialias:true,depth:true,powerPreference:'low-power'});
       if (!this.gl) throw new Error('WebGL is unavailable');
       this.targetHeight=1; this.currentHeight=1;
+      this.targetWidth=1; this.currentWidth=1;
       this.targetTilt=0; this.currentTilt=0;
       this.targetColor=[0.18,0.72,0.92];
       this.currentColor=[0.18,0.72,0.92];
@@ -190,11 +191,11 @@
     setResponse(signedDiff,strengthPercent,isBalanced) {
       const strength=Math.max(0,Math.min(1,Number(strengthPercent)/100||0));
       if(isBalanced){
-        this.targetHeight=1; this.targetTilt=0; this.targetColor=[0.18,0.72,0.92];
+        this.targetHeight=1; this.targetWidth=1; this.targetTilt=0; this.targetColor=[0.18,0.72,0.92];
       }else if(signedDiff>0){
-        this.targetHeight=1+strength*0.42; this.targetTilt=strength*0.16; this.targetColor=[0.12,0.82,0.36];
+        this.targetHeight=1+strength*0.85; this.targetWidth=1+strength*0.18; this.targetTilt=strength*0.42; this.targetColor=[0.08,0.95,0.34];
       }else{
-        this.targetHeight=1-strength*0.24; this.targetTilt=-strength*0.16; this.targetColor=[0.92,0.68,0.12];
+        this.targetHeight=1-strength*0.48; this.targetWidth=1-strength*0.22; this.targetTilt=-strength*0.42; this.targetColor=[1.0,0.62,0.08];
       }
     }
 
@@ -210,14 +211,21 @@
     _render(){
       if(!this.running)return;
       const gl=this.gl, aspect=this._resize();
-      this.currentHeight+=(this.targetHeight-this.currentHeight)*0.075;
-      this.currentTilt+=(this.targetTilt-this.currentTilt)*0.075;
+      this.currentHeight+=(this.targetHeight-this.currentHeight)*0.14;
+      this.currentWidth+=(this.targetWidth-this.currentWidth)*0.14;
+      this.currentTilt+=(this.targetTilt-this.currentTilt)*0.14;
       for(let i=0;i<3;i++)this.currentColor[i]+=(this.targetColor[i]-this.currentColor[i])*0.09;
       this.rotation+=0.0014;
 
       const projection=perspective(0.78,aspect,0.1,30);
       const view=lookAt([0,2.25,4.2],[0,0.72,0],[0,1,0]);
-      const model=multiply4(rotationY(this.rotation),multiply4(rotationZ(this.currentTilt),scaleY(this.currentHeight)));
+      const responseScale=new Float32Array([
+        this.currentWidth,0,0,0,
+        0,this.currentHeight,0,0,
+        0,0,this.currentWidth,0,
+        0,0.08*(1-this.currentHeight),0,1
+      ]);
+      const model=multiply4(rotationY(this.rotation),multiply4(rotationZ(this.currentTilt),responseScale));
       const mvp=multiply4(projection,multiply4(view,model));
 
       gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
