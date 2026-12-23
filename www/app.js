@@ -384,6 +384,7 @@
     engine.setEnvironmentEnabled(state.environmentEnabled);
 
     state.isRunning = true;
+    invalidAnalysisSince = null;
     state.currentFrequency = null;
     state.lastAnalysis = null;
     resetResponseVisuals();
@@ -427,6 +428,7 @@
 
   function stopAnalysis() {
     state.isRunning = false;
+    invalidAnalysisSince = null;
     state.currentFrequency = null;
     state.lastAnalysis = null;
     engine.stop();
