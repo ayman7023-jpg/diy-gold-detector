@@ -24,7 +24,7 @@ class AudioFrequencyEngine {
     this.minWindowSize = 8192;
     this.windowSize = this.minWindowSize;
     this.hopSize = this.windowSize >> 2;
-    this.processorBufferSize = 4096;
+    this.processorBufferSize = 1024;
     this.dspWorker = null;
     this.dspWorkerReady = false;
 
@@ -148,7 +148,7 @@ class AudioFrequencyEngine {
 
     if (nextSize !== this.windowSize) {
       this.windowSize = nextSize;
-      this.hopSize = Math.max(1024, this.windowSize >> 2);
+      this.hopSize = Math.max(this.processorBufferSize, this.windowSize >> 5);
       this.ringBuffer = new Float32Array(this.windowSize);
       this.analysisBuffer = new Float32Array(this.windowSize);
       this.windowFunction = new Float32Array(this.windowSize);
@@ -156,6 +156,11 @@ class AudioFrequencyEngine {
       this.fftImag = new Float64Array(this.windowSize);
       this.spectrum = new Float32Array((this.windowSize >> 1) + 1);
     }
+
+    // Analyze frequently using a short hop while retaining the long window
+    // required for low-frequency resolution. This avoids quarter-window
+    // pauses (up to seconds) between visible frequency updates.
+    this.hopSize = Math.max(this.processorBufferSize, this.windowSize >> 5);
 
     for (let i = 0; i < this.windowSize; i++) {
       this.windowFunction[i] = 0.5 * (
