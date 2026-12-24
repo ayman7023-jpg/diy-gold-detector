@@ -12,7 +12,6 @@ self.onmessage = (event) => {
     engine.sampleRate = Math.max(8000, Number(message.sampleRate) || 48000);
     engine.nyquist = engine.sampleRate / 2;
     engine.setBandConfig(message.bandConfig || {});
-    engine.setEnvironmentEnabled(Boolean(message.environmentEnabled));
     engine.onAnalysis = (result) => {
       self.postMessage({ type: 'analysis', result });
     };
@@ -33,11 +32,6 @@ self.onmessage = (event) => {
 
   if (message.type === 'reset') {
     engine.resetTracker();
-    return;
-  }
-
-  if (message.type === 'set-environment') {
-    engine.setEnvironmentEnabled(Boolean(message.enabled));
     return;
   }
 
