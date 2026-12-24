@@ -114,6 +114,24 @@ body {
   background: rgba(4,11,20,.68);
   font-size: .7rem;
 }
+.camera-classification {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 7;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  border-radius: 9px;
+  background: rgba(3, 10, 18, .84);
+  font-size: clamp(1rem, 4.5vw, 1.25rem);
+  font-weight: 900;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-align: center;
+  text-shadow: 0 2px 4px rgba(0,0,0,.95);
+  pointer-events: none;
+}
 .camera-error {
   position: absolute;
   top: 9px;
@@ -178,7 +196,25 @@ body {
 .measurement-status.status-error { color: #ffd1d0; border-color: #a94e4c; }
 .signal-note { color: var(--app-muted); font-size: .69rem; }
 
-.indicator-wrap { margin-top: 14px; }
+.indicator-wrap { margin-top: 14px; position: relative; }
+.metal-classification {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 5px);
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 3px 11px;
+  border-radius: 8px;
+  background: rgba(5, 14, 24, .88);
+  font-size: clamp(.82rem, 3.5vw, 1rem);
+  font-weight: 850;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85);
+  pointer-events: none;
+}
+.metal-precious { color: #35e783; border: 1px solid rgba(53,231,131,.65); }
+.metal-ferrous { color: #ffd34f; border: 1px solid rgba(255,211,79,.65); }
 .indicator-labels {
   display: flex;
   justify-content: space-between;
