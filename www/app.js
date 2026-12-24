@@ -14,7 +14,6 @@
     lastAnalysis: null,
     toleranceHz: 0.5,
     sensitivityHz: 50,
-    environmentEnabled: false,
     soundEnabled: false,
     vibrationEnabled: false,
     selectedInputId: '',
@@ -69,7 +68,6 @@
       if (Number.isFinite(saved.sensitivityHz)) {
         state.sensitivityHz = clamp(saved.sensitivityHz, 0, 250);
       }
-      if (typeof saved.environmentEnabled === 'boolean') state.environmentEnabled = saved.environmentEnabled;
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
       // Camera is intentionally not restored from storage: it must start only
@@ -96,7 +94,6 @@
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({
         toleranceHz: state.toleranceHz,
         sensitivityHz: state.sensitivityHz,
-        environmentEnabled: state.environmentEnabled,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
         band: state.band,
@@ -128,22 +125,6 @@
   function updateReferenceButton() {
     const button = $('setReferenceBtn');
     if (button) button.disabled = !state.isRunning || state.currentFrequency === null;
-  }
-
-  function updateEnvironmentButton() {
-    const button = $('environmentToggleBtn');
-    const status = $('environmentStatus');
-    if (button) {
-      button.textContent = state.environmentEnabled ? 'إيقاف بيئة التردد' : 'تفعيل بيئة التردد';
-      button.classList.toggle('is-active', state.environmentEnabled);
-      button.setAttribute('aria-pressed', state.environmentEnabled ? 'true' : 'false');
-    }
-    if (status) {
-      status.textContent = state.environmentEnabled
-        ? 'الميزة مفعّلة — انتظار تتابع تكات واضح ومستمر من مصدر الصوت المختار'
-        : 'الميزة متوقفة — القياس العادي يعمل';
-      status.classList.toggle('is-active', state.environmentEnabled);
-    }
   }
 
   function updateCameraModeButtons() {
@@ -219,10 +200,6 @@
     } else if (analysis && analysis.reason === 'no_confident_tone') {
       setStatus('الإشارة غير واضحة', 'error');
       setText('signalQualityNote', 'لم يتم اعتماد قمة ترددية موثوقة');
-    } else if (analysis && analysis.reason === 'environment_not_matched') {
-      setStatus('لم يتم التعرف على نمط تكات الجهاز', 'error');
-      setText('signalQualityNote', 'بيئة التردد تبحث عن تتابع واضح ومستمر للتكات');
-      setText('environmentStatus', 'لم يثبت التتابع بعد — جارٍ فحص انتظام الفواصل الزمنية');
     } else if (analysis && analysis.reason === 'signal_too_weak') {
       setStatus('الإشارة ضعيفة أو مفقودة', 'error');
       setText('signalQualityNote', 'انتظار إشارة أقوى');
@@ -250,14 +227,7 @@
     const current = analysis.frequency;
     state.currentFrequency = current;
     setText('currentFrequency', current.toFixed(2) + ' Hz');
-    const environment = analysis.environment;
-    const trendLabels = { stable: 'تتابع مستقر', increasing: 'الفواصل تتزايد', decreasing: 'الفواصل تتناقص' };
-    setText('signalQualityNote', state.environmentEnabled && environment
-      ? 'بيئة التردد: ' + (trendLabels[environment.trend] || 'تم التعرف على التتابع')
-      : 'زمن نافذة القياس: ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms');
-    if (state.environmentEnabled && environment && environment.matched) {
-      setText('environmentStatus', 'تم التعرف على ' + (trendLabels[environment.trend] || 'تتابع تكات') + ' — الإشارة مقبولة للتحليل');
-    }
+    setText('signalQualityNote', 'زمن نافذة القياس: ' + (analysis.windowDurationMs || 0).toFixed(0) + ' ms');
 
     if (state.referenceFrequency === null) {
       setText('referenceFrequency', 'غير محدد');
@@ -310,9 +280,8 @@
       typeof analysis.frequency === 'number' && Number.isFinite(analysis.frequency);
 
     // Do not let a single weak/noisy analysis frame make a steady live reading
-    // blink off. This applies only to ordinary frequency mode; environment
-    // matching keeps its explicit pulse-train gate unchanged.
-    if (!valid && !state.environmentEnabled) {
+    // blink off.
+    if (!valid) {
       if (invalidAnalysisSince === null) invalidAnalysisSince = performance.now();
       if (performance.now() - invalidAnalysisSince < SIGNAL_HOLD_MS) return;
     } else if (valid) {
@@ -381,7 +350,6 @@
       externalSpeakerDiffAlert: state.bluetooth.externalSpeakerAlert
     });
     engine.setBandConfig(state.band);
-    engine.setEnvironmentEnabled(state.environmentEnabled);
 
     state.isRunning = true;
     invalidAnalysisSince = null;
@@ -734,18 +702,6 @@
       else startAnalysis();
     });
 
-    $('environmentToggleBtn').addEventListener('click', () => {
-      state.environmentEnabled = !state.environmentEnabled;
-      engine.setEnvironmentEnabled(state.environmentEnabled);
-      saveSettings();
-      updateEnvironmentButton();
-      if (state.isRunning) {
-        setStatus(state.environmentEnabled ? 'جاري البحث عن تتابع تكات الجهاز' : 'جاري تحليل الإشارة', 'balanced');
-        setText('signalQualityNote', state.environmentEnabled
-          ? 'انتظار تتابع واضح ومستمر للتكات'
-          : 'تم إيقاف تمييز بيئة التردد');
-      }
-    });
     $('setReferenceBtn').addEventListener('click', setReference);
 
     $('toleranceSlider').addEventListener('input', (event) => {
@@ -846,7 +802,6 @@
   async function init() {
     loadSettings();
     syncSettingsUI();
-    updateEnvironmentButton();
 
     engine.setBandConfig(state.band);
     engine.setEnvironmentEnabled(state.environmentEnabled);
