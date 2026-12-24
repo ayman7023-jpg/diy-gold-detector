@@ -177,7 +177,43 @@
     }
   }
 
+  function clearMetalClassification() {
+    for (const id of ['indicatorClassification', 'cameraClassification']) {
+      const label = $(id);
+      if (!label) continue;
+      label.textContent = '';
+      label.classList.add('hidden');
+      label.classList.remove('metal-precious', 'metal-ferrous');
+    }
+  }
+
+  function updateMetalClassification(signedDiff, isBalanced) {
+    const active = !isBalanced && Number.isFinite(signedDiff) && signedDiff !== 0;
+    const text = !active ? '' : signedDiff > 0 ? 'معدن ثمين' : 'معدن حديدي';
+    const cameraLabel = $('cameraClassification');
+    const stripLabel = $('indicatorClassification');
+    for (const label of [cameraLabel, stripLabel]) {
+      if (!label) continue;
+      label.textContent = text;
+      label.classList.toggle('metal-precious', active && signedDiff > 0);
+      label.classList.toggle('metal-ferrous', active && signedDiff < 0);
+      label.classList.toggle('hidden', !active);
+    }
+    if (cameraLabel) cameraLabel.classList.toggle('hidden', !active || state.cameraMode === 'off');
+    if (stripLabel) stripLabel.classList.toggle('hidden', !active || state.cameraMode !== 'off');
+  }
+
+  function refreshMetalClassification() {
+    if (state.currentFrequency === null || state.referenceFrequency === null) {
+      clearMetalClassification();
+      return;
+    }
+    const diff = state.currentFrequency - state.referenceFrequency;
+    updateMetalClassification(diff, Math.abs(diff) <= state.toleranceHz);
+  }
+
   function resetResponseVisuals() {
+    clearMetalClassification();
     updateIndicator(0, true);
     update3D(0, 0, true);
   }
@@ -243,6 +279,7 @@
     const absoluteDiff = Math.abs(signedDiff);
     const isBalanced = absoluteDiff <= state.toleranceHz;
     const strength = updateIndicator(signedDiff, isBalanced);
+    updateMetalClassification(signedDiff, isBalanced);
 
     setText('referenceFrequency', state.referenceFrequency.toFixed(2) + ' Hz');
     setText('frequencyDifference',
@@ -564,6 +601,7 @@
 
     $('cameraVideo').classList.toggle('hidden', mode === 'off');
     $('detector3dCanvas').classList.toggle('hidden', mode !== '3d');
+    refreshMetalClassification();
     updateCameraModeButtons();
 
     if (mode === 'off') {
