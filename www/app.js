@@ -804,7 +804,6 @@
     syncSettingsUI();
 
     engine.setBandConfig(state.band);
-    engine.setEnvironmentEnabled(state.environmentEnabled);
     engine.setBluetoothConfig({
       enabled: state.bluetooth.enabled,
       preventInternalMicFallback: true,
