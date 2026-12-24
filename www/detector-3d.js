@@ -8,12 +8,14 @@
     'attribute vec3 aColor;',
     'uniform mat4 uMvp;',
     'uniform mat4 uModel;',
+    'uniform float uScale;',
     'varying vec3 vNormal;',
     'varying vec3 vColor;',
     'void main(){',
     '  vNormal=normalize((uModel*vec4(aNormal,0.0)).xyz);',
     '  vColor=aColor;',
-    '  gl_Position=uMvp*vec4(aPosition,1.0);',
+    '  gl_Position=uMvp*vec4(aPosition*uScale,1.0);',
+    '  gl_PointSize=5.0;',
     '}'
   ].join('\n');
   const FRAGMENT = [
@@ -50,9 +52,8 @@
   function rotateY(a){const c=Math.cos(a),s=Math.sin(a);return new Float32Array([c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]);}
   function rotateX(a){const c=Math.cos(a),s=Math.sin(a);return new Float32Array([1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1]);}
 
-  function makePanels(){
+  function makePanels(lat=9,lon=14,includeBands=true){
     const positions=[],normals=[],colors=[];
-    const lat=9,lon=14;
     const point=(r,theta,phi)=>[r*Math.sin(theta)*Math.cos(phi),r*Math.cos(theta),r*Math.sin(theta)*Math.sin(phi)];
     const palette=[[0.58,0.67,0.72],[0.78,0.69,0.43],[0.43,0.55,0.61],[0.82,0.78,0.62]];
     function tri(a,b,c,color){
@@ -76,7 +77,7 @@
       }
     }
     // Three narrow equatorial armour bands make the object read as a machined artefact.
-    for(let band=0;band<3;band++){
+    for(let band=0;includeBands && band<3;band++){
       const theta=Math.PI*(0.34+band*0.16),r=.89-band*.018;
       for(let i=0;i<lon;i++){
         const p0=i/lon*Math.PI*2,p1=(i+1)/lon*Math.PI*2;
@@ -85,6 +86,17 @@
         const col=band===1?[0.88,0.78,0.49]:[0.52,0.62,0.68];
         tri(q0,q1,q2,col);tri(q0,q2,q3,col);
       }
+    }
+    return {positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors)};
+  }
+
+  function makeParticles(){
+    const positions=[],normals=[],colors=[];
+    const palette=[[0.62,0.78,0.84],[0.84,0.72,0.48],[0.48,0.62,0.70]];
+    for(let i=0;i<7;i++){
+      const y=1-(2*(i+.5)/7),r=Math.sqrt(1-y*y),a=i*2.399963229728653;
+      positions.push(r*Math.cos(a)*.82,y*.82,r*Math.sin(a)*.82);
+      normals.push(0,1,0);colors.push(...palette[i%palette.length]);
     }
     return {positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors)};
   }
@@ -106,18 +118,25 @@
       const shader=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;};
       this.program=gl.createProgram();gl.attachShader(this.program,shader(gl.VERTEX_SHADER,VERTEX));gl.attachShader(this.program,shader(gl.FRAGMENT_SHADER,FRAGMENT));gl.linkProgram(this.program);
       if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(this.program));
-      this.loc={p:gl.getAttribLocation(this.program,'aPosition'),n:gl.getAttribLocation(this.program,'aNormal'),c:gl.getAttribLocation(this.program,'aColor'),m:gl.getUniformLocation(this.program,'uMvp'),model:gl.getUniformLocation(this.program,'uModel'),tint:gl.getUniformLocation(this.program,'uTint'),mix:gl.getUniformLocation(this.program,'uTintMix')};
-      this.mesh=makePanels();this.buffers={};
-      for(const key of ['positions','normals','colors']){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,this.mesh[key],gl.STATIC_DRAW);this.buffers[key]=b;}
+      this.loc={p:gl.getAttribLocation(this.program,'aPosition'),n:gl.getAttribLocation(this.program,'aNormal'),c:gl.getAttribLocation(this.program,'aColor'),m:gl.getUniformLocation(this.program,'uMvp'),model:gl.getUniformLocation(this.program,'uModel'),tint:gl.getUniformLocation(this.program,'uTint'),mix:gl.getUniformLocation(this.program,'uTintMix'),scale:gl.getUniformLocation(this.program,'uScale')};
+      const stageMeshes=[makeParticles(),makePanels(3,5,false),makePanels(4,7,false),makePanels(5,9,false),makePanels(6,10,true),makePanels(7,12,true),makePanels(9,14,true)];
+      this.levels=stageMeshes.map((mesh,index)=>{
+        const buffers={};
+        for(const key of ['positions','normals','colors']){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,mesh[key],gl.STATIC_DRAW);buffers[key]=b;}
+        return {buffers,count:mesh.positions.length/3,primitive:index===0?gl.POINTS:gl.TRIANGLES};
+      });
       this.edgeBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.edgeBuffer);gl.bufferData(gl.ARRAY_BUFFER,makeCubeEdges(),gl.STATIC_DRAW);
-      this.count=this.mesh.positions.length/3;this.rotation=0;this.running=true;this.frame=0;
+      this.rotation=0;this.running=true;this.frame=0;this.activeStage=0;this.targetStage=0;this.growth=0;this.targetGrowth=0;
       this.targetTint=[0.68,0.9,1.0];this.tint=[0.68,0.9,1.0];this.tintMix=0.78;this.targetMix=.78;
       gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       this.draw=this.draw.bind(this);this.frame=requestAnimationFrame(this.draw);
     }
     setResponse(diff,strength,isBalanced){
-      if(isBalanced||!Number.isFinite(diff)){this.targetTint=[0.66,0.88,1.0];this.targetMix=.72;}
-      else if(diff>0){this.targetTint=[0.22,1.0,0.42];this.targetMix=.92;}
+      const amount=Number.isFinite(strength)?Math.max(0,Math.min(100,strength)):0;
+      if(isBalanced||!Number.isFinite(diff)||amount<=0){this.targetGrowth=0;this.targetStage=0;return;}
+      this.targetGrowth=amount;
+      this.targetStage=Math.max(1,Math.min(7,Math.ceil(amount/100*7)));
+      if(diff>0){this.targetTint=[0.22,1.0,0.42];this.targetMix=.92;}
       else{this.targetTint=[1.0,.58,.16];this.targetMix=.92;}
     }
     resize(){
@@ -128,24 +147,31 @@
     draw(){
       if(!this.running)return;
       const gl=this.gl,aspect=this.resize();this.rotation+=.0022;
+      this.growth+=(this.targetGrowth-this.growth)*.14;
+      if(this.targetStage!==this.activeStage)this.activeStage=this.targetStage;
       for(let i=0;i<3;i++)this.tint[i]+=(this.targetTint[i]-this.tint[i])*.12;
       this.tintMix+=(this.targetMix-this.tintMix)*.12;
       const projection=perspective(.78,aspect,.1,30),view=lookAt([0,1.85,4.6],[0,0,0],[0,1,0]);
       const model=mul(rotateY(this.rotation),rotateX(-.12)),mvp=mul(projection,mul(view,model));
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);
       gl.uniformMatrix4fv(this.loc.m,false,mvp);gl.uniformMatrix4fv(this.loc.model,false,model);gl.uniform3fv(this.loc.tint,this.tint);gl.uniform1f(this.loc.mix,this.tintMix);
-      const bind=(name,loc)=>{gl.bindBuffer(gl.ARRAY_BUFFER,this.buffers[name]);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);};
-      bind('positions',this.loc.p);bind('normals',this.loc.n);bind('colors',this.loc.c);
-      gl.drawArrays(gl.TRIANGLES,0,this.count);
+      const level=this.levels[Math.max(0,this.activeStage-1)];
+      const scales=[.14,.27,.40,.54,.68,.83,1.0];
+      gl.uniform1f(this.loc.scale,this.activeStage?scales[this.activeStage-1]*(.78+.22*this.growth/100):0);
+      if(this.activeStage>0&&this.growth>.35){
+        const bind=(name,loc)=>{gl.bindBuffer(gl.ARRAY_BUFFER,level.buffers[name]);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);};
+        bind('positions',this.loc.p);bind('normals',this.loc.n);bind('colors',this.loc.c);
+        gl.drawArrays(level.primitive,0,level.count);
+      }
       // The transparent cube is a fixed cyan glass outline; only the inner metal changes colour.
       gl.disableVertexAttribArray(this.loc.n);gl.disableVertexAttribArray(this.loc.c);
       gl.bindBuffer(gl.ARRAY_BUFFER,this.edgeBuffer);gl.enableVertexAttribArray(this.loc.p);gl.vertexAttribPointer(this.loc.p,3,gl.FLOAT,false,0,0);
       gl.uniformMatrix4fv(this.loc.m,false,mvp);gl.uniformMatrix4fv(this.loc.model,false,model);
-      gl.uniform3fv(this.loc.tint,[.42,.82,1.0]);gl.uniform1f(this.loc.mix,0);
+      gl.uniform3fv(this.loc.tint,[.42,.82,1.0]);gl.uniform1f(this.loc.mix,0);gl.uniform1f(this.loc.scale,1);
       gl.lineWidth(1.5);gl.drawArrays(gl.LINES,0,24);
       this.frame=requestAnimationFrame(this.draw);
     }
-    destroy(){this.running=false;if(this.frame)cancelAnimationFrame(this.frame);const gl=this.gl;Object.values(this.buffers).forEach(b=>gl.deleteBuffer(b));gl.deleteBuffer(this.edgeBuffer);gl.deleteProgram(this.program);}
+    destroy(){this.running=false;if(this.frame)cancelAnimationFrame(this.frame);const gl=this.gl;this.levels.forEach(level=>Object.values(level.buffers).forEach(b=>gl.deleteBuffer(b)));gl.deleteBuffer(this.edgeBuffer);gl.deleteProgram(this.program);}
   }
   window.Detector3D={create(canvas){return new Renderer(canvas);}};
 })();
