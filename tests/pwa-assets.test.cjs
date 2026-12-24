@@ -27,11 +27,20 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v9/);
+  assert.match(sw, /diy-gold-detector-raw-v10/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
   const cached = new Set(precacheEntries(sw));
   assert.ok(cached.has('./detector-3d.js'));
   assert.ok(cached.has('./app.css'));
+});
+
+
+test('3D response renderer defines seven progressive geometry stages and hides the core at balance', () => {
+  const renderer = fs.readFileSync(path.join(www, 'detector-3d.js'), 'utf8');
+  assert.match(renderer, /stageMeshes=\[makeParticles\(\),makePanels\(3,5,false\),makePanels\(4,7,false\),makePanels\(5,9,false\),makePanels\(6,10,true\),makePanels\(7,12,true\),makePanels\(9,14,true\)\]/);
+  assert.match(renderer, /this\.targetGrowth=0;this\.targetStage=0/);
+  assert.match(renderer, /scales=\[\.14,\.27,\.40,\.54,\.68,\.83,1\.0\]/);
+  assert.match(renderer, /gl\.drawArrays\(level\.primitive,0,level\.count\)/);
 });
