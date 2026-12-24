@@ -27,13 +27,16 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v10/);
+  assert.match(sw, /diy-gold-detector-raw-v11/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
   const cached = new Set(precacheEntries(sw));
   assert.ok(cached.has('./detector-3d.js'));
   assert.ok(cached.has('./app.css'));
+  assert.match(html, /إنتاج قناة DIY METAL Detector/);
+  assert.match(html, /https:\/\/youtube\.com\/@ayman-2021\?si=3MK_GdI7QCB6OCn/);
+  assert.doesNotMatch(html, /environmentToggleBtn|environmentStatus|بيئة التردد/);
 });
 
 
