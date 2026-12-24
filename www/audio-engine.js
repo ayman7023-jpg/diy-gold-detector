@@ -55,18 +55,6 @@ class AudioFrequencyEngine {
     this.jumpConfirmFrames = 2;
     this.invalidWindows = 0;
 
-    this.environmentEnabled = false;
-    this.environmentBinSamples = Math.max(80, Math.round(this.sampleRate * 0.005));
-    this.environmentSampleCount = 0;
-    this.environmentBinCount = 0;
-    this.environmentBinSquares = 0;
-    this.environmentFloor = 0.00005;
-    this.environmentPrev2 = null;
-    this.environmentPrev = null;
-    this.environmentPrevTime = 0;
-    this.environmentPulseTimes = [];
-    this.environmentLastPulseTime = -Infinity;
-
     this.onAnalysis = null;
     this.onError = null;
 
@@ -108,8 +96,7 @@ class AudioFrequencyEngine {
       this.dspWorker.postMessage({
         type: 'init',
         sampleRate: this.sampleRate,
-        bandConfig: this.bandConfig,
-        environmentEnabled: this.environmentEnabled
+        bandConfig: this.bandConfig
       });
       return true;
     } catch (_) {
@@ -181,104 +168,7 @@ class AudioFrequencyEngine {
     this.jumpCandidate = null;
     this.jumpCandidateCount = 0;
     this.invalidWindows = 0;
-    this._resetEnvironmentTracker();
   }
-
-  _resetEnvironmentTracker() {
-    this.environmentBinSamples = Math.max(80, Math.round(this.sampleRate * 0.005));
-    this.environmentSampleCount = 0;
-    this.environmentBinCount = 0;
-    this.environmentBinSquares = 0;
-    this.environmentFloor = 0.00005;
-    this.environmentPrev2 = null;
-    this.environmentPrev = null;
-    this.environmentPrevTime = 0;
-    this.environmentPulseTimes = [];
-    this.environmentLastPulseTime = -Infinity;
-  }
-
-  setEnvironmentEnabled(enabled) {
-    this.environmentEnabled = Boolean(enabled);
-    this._resetEnvironmentTracker();
-    if (this.dspWorker) {
-      this.dspWorker.postMessage({ type: 'set-environment', enabled: this.environmentEnabled });
-    }
-  }
-
-  _processEnvironmentSamples(chunk) {
-    if (!this.environmentEnabled || !chunk) return;
-    const binSize = this.environmentBinSamples;
-    for (let i = 0; i < chunk.length; i++) {
-      const sample = chunk[i];
-      this.environmentBinSquares += sample * sample;
-      this.environmentBinCount++;
-      this.environmentSampleCount++;
-      if (this.environmentBinCount < binSize) continue;
-
-      const envelope = Math.sqrt(this.environmentBinSquares / this.environmentBinCount);
-      const timeMs = (this.environmentSampleCount / this.sampleRate) * 1000;
-      const threshold = Math.max(0.00012, this.environmentFloor * 1.35);
-
-      // A tick is registered at its envelope rising edge, not at a local
-      // maximum: short detector pulses can have a flat-topped RMS envelope.
-      const pulseStarted = this.environmentPrev !== null &&
-        this.environmentPrev <= threshold && envelope > threshold;
-      if (pulseStarted) {
-        const gap = timeMs - this.environmentLastPulseTime;
-        if (this.environmentLastPulseTime === -Infinity || (gap >= 15 && gap <= 5000)) {
-          this.environmentPulseTimes.push(timeMs);
-          if (this.environmentPulseTimes.length > 9) this.environmentPulseTimes.shift();
-          this.environmentLastPulseTime = timeMs;
-        }
-      }
-
-      // Slow floor tracking follows ambient level without swallowing short pulses.
-      // Track a continuous ambient tone quickly, but let short pulse peaks pass
-      // without raising the floor enough to hide the following pulse.
-      const floorAlpha = envelope > this.environmentFloor ? 0.08 : 0.02;
-      this.environmentFloor += (envelope - this.environmentFloor) * floorAlpha;
-      this.environmentPrev2 = this.environmentPrev;
-      this.environmentPrev = envelope;
-      this.environmentPrevTime = timeMs;
-      this.environmentBinCount = 0;
-      this.environmentBinSquares = 0;
-    }
-  }
-
-  getEnvironmentAssessment() {
-    if (!this.environmentEnabled) return { enabled: false, matched: true, trend: 'off', confidence: 1 };
-    const times = this.environmentPulseTimes;
-    const intervals = [];
-    for (let i = 1; i < times.length; i++) intervals.push(times[i] - times[i - 1]);
-    if (intervals.length < 3) {
-      return { enabled: true, matched: false, trend: 'searching', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
-    }
-
-    const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
-    const nowMs = (this.environmentSampleCount / this.sampleRate) * 1000;
-    const lastPulseAge = nowMs - times[times.length - 1];
-    if (lastPulseAge > Math.max(400, mean * 2.5)) {
-      return { enabled: true, matched: false, trend: 'stale', pulseCount: times.length, intervalCount: intervals.length, confidence: 0 };
-    }
-    const variance = intervals.reduce((sum, value) => sum + Math.pow(value - mean, 2), 0) / intervals.length;
-    const cv = Math.sqrt(variance) / Math.max(1, mean);
-    let rising = 0, falling = 0;
-    for (let i = 1; i < intervals.length; i++) {
-      const delta = intervals[i] - intervals[i - 1];
-      if (delta > mean * 0.01) rising++;
-      else if (delta < -mean * 0.01) falling++;
-    }
-    const comparisons = Math.max(1, intervals.length - 1);
-    const netChange = intervals[intervals.length - 1] - intervals[0];
-    let trend = 'stable';
-    if (netChange > mean * 0.04 && rising / comparisons >= 0.5) trend = 'increasing';
-    else if (netChange < -mean * 0.04 && falling / comparisons >= 0.5) trend = 'decreasing';
-    const trendConsistent = trend === 'stable' ? cv <= 0.38 : cv <= 0.55;
-    const matched = trendConsistent && mean >= 15 && mean <= 5000;
-    const confidence = Math.max(0, Math.min(1, (1 - cv / (trend === 'stable' ? 0.48 : 0.65))));
-    return { enabled: true, matched, trend: matched ? trend : 'irregular', pulseCount: times.length, intervalCount: intervals.length, meanIntervalMs: mean, cv, confidence };
-  }
-
   setBandConfig(config) {
     const cfg = config || {};
     this.bandConfig = {
@@ -579,7 +469,6 @@ class AudioFrequencyEngine {
   }
 
   pushSamples(chunk) {
-    this._processEnvironmentSamples(chunk);
     for (let i = 0; i < chunk.length; i++) {
       this.ringBuffer[this.writeIndex] = chunk[i];
       this.writeIndex = (this.writeIndex + 1) % this.windowSize;
@@ -730,13 +619,6 @@ class AudioFrequencyEngine {
       return this._invalidResult('frequency_out_of_band', { rms, frequency });
     }
 
-    const environment = this.getEnvironmentAssessment();
-    if (this.environmentEnabled && !environment.matched) {
-      return this._invalidResult('environment_not_matched', {
-        rms, frequency, peakToMean, secondaryRatio, environment
-      });
-    }
-
     this.invalidWindows = 0;
 
     // Do not gate frequency changes by jump size or require confirmation:
@@ -761,8 +643,7 @@ class AudioFrequencyEngine {
       peakToMean,
       secondaryRatio,
       confidence: Math.max(0, Math.min(1, (peakToMean - 1) / 12)) *
-        Math.max(0, Math.min(1, 1 - secondaryRatio)),
-      environment
+        Math.max(0, Math.min(1, 1 - secondaryRatio))
     };
   }
 
