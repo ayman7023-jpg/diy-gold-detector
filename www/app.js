@@ -16,6 +16,7 @@
     sensitivityHz: 50,
     soundEnabled: false,
     vibrationEnabled: false,
+    feedbackMode: 'normal',
     selectedInputId: '',
     band: {
       enabled: false,
@@ -39,6 +40,7 @@
   const SIGNAL_HOLD_MS = 700;
   let wakeLock = null;
   let cameraStartPromise = null;
+  let lastSpokenState = null;
 
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -70,6 +72,7 @@
       }
       if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
       if (typeof saved.vibrationEnabled === 'boolean') state.vibrationEnabled = saved.vibrationEnabled;
+      if (saved.feedbackMode === 'voice') state.feedbackMode = 'voice';
       // Camera is intentionally not restored from storage: it must start only
       // after an explicit user action in this session.
       if (saved.band && typeof saved.band === 'object') {
@@ -96,6 +99,7 @@
         sensitivityHz: state.sensitivityHz,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
+        feedbackMode: state.feedbackMode,
         band: state.band,
         bluetooth: state.bluetooth
       }));
@@ -111,6 +115,7 @@
 
     if ($('soundEnabled')) $('soundEnabled').checked = state.soundEnabled;
     if ($('vibrationEnabled')) $('vibrationEnabled').checked = state.vibrationEnabled;
+    if ($('feedbackMode')) $('feedbackMode').value = state.feedbackMode;
 
     if ($('bandEnabled')) $('bandEnabled').checked = state.band.enabled;
     if ($('bandMinHz')) $('bandMinHz').value = state.band.minHz;
@@ -175,6 +180,20 @@
         : strengthPercent;
       renderer3D.setResponse(signedDiff, visibleStrength, isBalanced);
     }
+  }
+
+  function speakFeedback(key, phrase) {
+    if (state.feedbackMode !== 'voice' || !('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) return;
+    if (lastSpokenState === key) return;
+    lastSpokenState = key;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(phrase);
+      utterance.lang = 'ar-SA';
+      utterance.rate = 0.92;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+    } catch (_) {}
   }
 
   function clearMetalClassification() {
@@ -246,6 +265,8 @@
 
     resetResponseVisuals();
     engine.silenceTone();
+    speakFeedback(state.referenceFrequency === null ? 'need-reference' : 'no-signal',
+      state.referenceFrequency === null ? 'اضغط زر تعيين المرجعي' : 'لا توجد إشارة صالحة');
     updateReferenceButton();
   }
 
@@ -269,6 +290,7 @@
       setText('referenceFrequency', 'غير محدد');
       setText('frequencyDifference', '--');
       setStatus('اضغط «تعيين المرجع»', 'balanced');
+      speakFeedback('need-reference', 'اضغط زر تعيين المرجعي');
       resetResponseVisuals();
       engine.silenceTone();
       updateReferenceButton();
@@ -286,13 +308,16 @@
       (signedDiff >= 0 ? '+' : '') + signedDiff.toFixed(2) + ' Hz');
 
     if (isBalanced) {
+      lastSpokenState = 'balanced';
       setStatus('داخل نطاق السماحية', 'balanced');
       engine.silenceTone();
     } else if (signedDiff > 0) {
+      speakFeedback('precious', 'يوجد معدن ثمين');
       setStatus('التردد أعلى من المرجع', 'positive');
       if (state.soundEnabled) engine.playAlertTone(true, signedDiff, 250, false);
       else engine.silenceTone();
     } else {
+      speakFeedback('ferrous', 'يوجد معدن حديدي');
       setStatus('التردد أقل من المرجع', 'negative');
       if (state.soundEnabled) engine.playAlertTone(true, signedDiff, 250, false);
       else engine.silenceTone();
@@ -389,6 +414,7 @@
     engine.setBandConfig(state.band);
 
     state.isRunning = true;
+    lastSpokenState = null;
     invalidAnalysisSince = null;
     state.currentFrequency = null;
     state.lastAnalysis = null;
@@ -433,6 +459,8 @@
 
   function stopAnalysis() {
     state.isRunning = false;
+    lastSpokenState = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     invalidAnalysisSince = null;
     state.currentFrequency = null;
     state.lastAnalysis = null;
@@ -755,6 +783,17 @@
       saveSettings();
       if (state.lastAnalysis) renderAnalysis(state.lastAnalysis);
       else resetResponseVisuals();
+    });
+
+    $('feedbackMode').addEventListener('change', (event) => {
+      state.feedbackMode = event.target.value === 'voice' ? 'voice' : 'normal';
+      lastSpokenState = null;
+      if (state.feedbackMode === 'normal' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      } else if (state.lastAnalysis) {
+        renderAnalysis(state.lastAnalysis);
+      }
+      saveSettings();
     });
 
     $('soundEnabled').addEventListener('change', (event) => {
