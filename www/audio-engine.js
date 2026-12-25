@@ -223,31 +223,39 @@ class AudioFrequencyEngine {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const inputs = devices.filter((d) => d.kind === 'audioinput');
-      const preferred = preferredDeviceId
-        ? inputs.find((d) => d.deviceId === preferredDeviceId)
-        : null;
-      const btInput = preferred || inputs.find((d) => {
-        const label = (d.label || '').toLowerCase();
+      const bluetoothLabel = (device) => {
+        const label = String(device && device.label || '').toLowerCase();
         return [
-          'bluetooth', 'hands-free', 'headset', 'airpods',
-          'buds', 'hfp', 'headset microphone'
+          'bluetooth', 'hands-free', 'hands free', 'headset',
+          'airpods', 'buds', 'hfp', 'hsp', 'bluetooth microphone'
         ].some((key) => label.includes(key));
-      });
+      };
 
-      if (btInput) return { ok: true, deviceId: btInput.deviceId || null, label: btInput.label || '' };
+      // A selected audio input is NOT automatically a Bluetooth input.
+      // The previous implementation accepted any selected device here,
+      // including the phone's built-in microphone.
+      const btInput = preferredDeviceId
+        ? inputs.find((d) => d.deviceId === preferredDeviceId && bluetoothLabel(d))
+        : inputs.find(bluetoothLabel);
 
-      if (this.btConfig.preventInternalMicFallback) {
+      if (btInput && btInput.deviceId) {
         return {
-          ok: false,
-          error: 'لم يظهر مدخل صوت بلوتوث في المتصفح؛ تم منع استخدام الميكروفون الداخلي بديلاً عنه.'
+          ok: true,
+          deviceId: btInput.deviceId,
+          label: btInput.label || ''
         };
       }
 
-      return { ok: true, deviceId: null, label: '' };
+      return {
+        ok: false,
+        error: preferredDeviceId
+          ? 'المدخل المحدد ليس مدخلاً مؤكداً لسماعة بلوتوث. اختر مدخل السماعة الذي يظهر باسم Bluetooth أو Headset، ولن يُستخدم مايك الهاتف.'
+          : 'لم يظهر مدخل ميكروفون بلوتوث معروف في المتصفح. تم منع استخدام مايك الهاتف؛ فعّل اتصال السماعة الصوتي ثم حدّث قائمة المداخل.'
+      };
     } catch (_) {
       return {
         ok: false,
-        error: 'تعذر فحص مداخل الصوت؛ لم يتم تأكيد اتصال البلوتوث.'
+        error: 'تعذر فحص مداخل الصوت؛ تم منع استخدام مايك الهاتف.'
       };
     }
   }
@@ -328,10 +336,24 @@ class AudioFrequencyEngine {
           throw new Error('البلوتوث غير متصل: لم يتم فتح مدخل صوت السماعة.');
         }
         const actualDeviceId = inputTrack.getSettings ? inputTrack.getSettings().deviceId : '';
-        if (selectedInputId && actualDeviceId && actualDeviceId !== selectedInputId) {
-          throw new Error('تعذر تثبيت مدخل سماعة البلوتوث؛ تم رفض التحويل إلى مايك الهاتف.');
+        // Do not report "connected" merely because getUserMedia returned a
+        // live track. Verify that the browser actually opened the exact
+        // Bluetooth audio input requested above.
+        if (!selectedInputId || !actualDeviceId || actualDeviceId !== selectedInputId) {
+          throw new Error('تعذر تأكيد أن مصدر الصوت هو سماعة البلوتوث؛ تم إيقاف التحليل لمنع استخدام مايك الهاتف.');
         }
-        this.bluetoothDeviceId = actualDeviceId || selectedInputId || null;
+        const verifiedInputs = await navigator.mediaDevices.enumerateDevices();
+        const verifiedBluetoothInput = verifiedInputs.find((device) =>
+          device.kind === 'audioinput' && device.deviceId === actualDeviceId);
+        const verifiedLabel = String(verifiedBluetoothInput && verifiedBluetoothInput.label || inputTrack.label || '').toLowerCase();
+        const isBluetoothLabel = [
+          'bluetooth', 'hands-free', 'hands free', 'headset',
+          'airpods', 'buds', 'hfp', 'hsp', 'bluetooth microphone'
+        ].some((key) => verifiedLabel.includes(key));
+        if (!isBluetoothLabel) {
+          throw new Error('مصدر الصوت الذي فتحه المتصفح لا يحمل تعريف سماعة بلوتوث؛ تم رفضه ولن يُستخدم مايك الهاتف.');
+        }
+        this.bluetoothDeviceId = actualDeviceId;
         if (typeof this.onBluetoothStatus === 'function') {
           this.onBluetoothStatus(true, 'البلوتوث متصل');
         }
