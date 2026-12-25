@@ -183,7 +183,7 @@
   }
 
   function stripArabicDiacritics(value) {
-    return String(value).normalize('NFC').replace(/\\p{M}/gu, '');
+    return String(value).normalize('NFC').replace(/\p{M}/gu, '');
   }
 
   function speakFeedback(key, phrase) {
