@@ -57,6 +57,9 @@ class AudioFrequencyEngine {
 
     this.onAnalysis = null;
     this.onError = null;
+    this.onBluetoothStatus = null;
+    this.bluetoothDeviceId = null;
+    this._bluetoothDeviceChangeHandler = null;
 
     this.btConfig = {
       enabled: false,
@@ -208,7 +211,7 @@ class AudioFrequencyEngine {
     if (this.dspWorker) this.dspWorker.postMessage({ type: 'reset' });
   }
 
-  async resolveBluetoothAudioInput() {
+  async resolveBluetoothAudioInput(preferredDeviceId = '') {
     if (!navigator.mediaDevices ||
         typeof navigator.mediaDevices.enumerateDevices !== 'function') {
       return {
@@ -220,7 +223,10 @@ class AudioFrequencyEngine {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const inputs = devices.filter((d) => d.kind === 'audioinput');
-      const btInput = inputs.find((d) => {
+      const preferred = preferredDeviceId
+        ? inputs.find((d) => d.deviceId === preferredDeviceId)
+        : null;
+      const btInput = preferred || inputs.find((d) => {
         const label = (d.label || '').toLowerCase();
         return [
           'bluetooth', 'hands-free', 'headset', 'airpods',
@@ -298,7 +304,7 @@ class AudioFrequencyEngine {
         ? String(options.deviceId)
         : null;
       if (this.btConfig.enabled) {
-        const btCheck = await this.resolveBluetoothAudioInput();
+        const btCheck = await this.resolveBluetoothAudioInput(selectedInputId);
         if (!btCheck.ok) throw new Error(btCheck.error);
         selectedInputId = btCheck.deviceId;
       }
@@ -316,6 +322,49 @@ class AudioFrequencyEngine {
       };
 
       this.mediaStream = await navigator.mediaDevices.getUserMedia(audioConstraints);
+      if (this.btConfig.enabled) {
+        const inputTrack = this.mediaStream.getAudioTracks()[0];
+        if (!inputTrack || inputTrack.readyState !== 'live') {
+          throw new Error('البلوتوث غير متصل: لم يتم فتح مدخل صوت السماعة.');
+        }
+        const actualDeviceId = inputTrack.getSettings ? inputTrack.getSettings().deviceId : '';
+        if (selectedInputId && actualDeviceId && actualDeviceId !== selectedInputId) {
+          throw new Error('تعذر تثبيت مدخل سماعة البلوتوث؛ تم رفض التحويل إلى مايك الهاتف.');
+        }
+        this.bluetoothDeviceId = actualDeviceId || selectedInputId || null;
+        if (typeof this.onBluetoothStatus === 'function') {
+          this.onBluetoothStatus(true, 'البلوتوث متصل');
+        }
+        inputTrack.addEventListener('ended', () => {
+          if (this.isRunning && this.btConfig.enabled && typeof this.onError === 'function') {
+            this.onError('البلوتوث غير متصل: انقطع مدخل صوت السماعة.');
+          }
+        });
+        inputTrack.addEventListener('mute', () => {
+          if (this.isRunning && this.btConfig.enabled && typeof this.onBluetoothStatus === 'function') {
+            this.onBluetoothStatus(false, 'البلوتوث غير متصل');
+          }
+        });
+        inputTrack.addEventListener('unmute', () => {
+          if (this.isRunning && this.btConfig.enabled && typeof this.onBluetoothStatus === 'function') {
+            this.onBluetoothStatus(true, 'البلوتوث متصل');
+          }
+        });
+        if (navigator.mediaDevices.addEventListener) {
+          this._bluetoothDeviceChangeHandler = async () => {
+            if (!this.isRunning || !this.btConfig.enabled || !this.bluetoothDeviceId) return;
+            try {
+              const currentInputs = await navigator.mediaDevices.enumerateDevices();
+              const present = currentInputs.some((device) =>
+                device.kind === 'audioinput' && device.deviceId === this.bluetoothDeviceId);
+              if (!present && typeof this.onError === 'function') {
+                this.onError('البلوتوث غير متصل: اختفى مدخل صوت السماعة.');
+              }
+            } catch (_) {}
+          };
+          navigator.mediaDevices.addEventListener('devicechange', this._bluetoothDeviceChangeHandler);
+        }
+      }
       this.audioCtx = new AudioContextClass();
       if (this.audioCtx.state === 'suspended') await this.audioCtx.resume();
 
@@ -418,6 +467,14 @@ class AudioFrequencyEngine {
 
   stop() {
     this.isRunning = false;
+    if (this._bluetoothDeviceChangeHandler && navigator.mediaDevices && navigator.mediaDevices.removeEventListener) {
+      navigator.mediaDevices.removeEventListener('devicechange', this._bluetoothDeviceChangeHandler);
+    }
+    this._bluetoothDeviceChangeHandler = null;
+    this.bluetoothDeviceId = null;
+    if (this.btConfig.enabled && typeof this.onBluetoothStatus === 'function') {
+      this.onBluetoothStatus(false, 'البلوتوث غير متصل');
+    }
     this.silenceTone();
     if (this.dspWorker) {
       this.dspWorker.terminate();
