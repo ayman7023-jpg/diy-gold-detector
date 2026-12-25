@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v12/);
+  assert.match(sw, /diy-gold-detector-raw-v13/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
