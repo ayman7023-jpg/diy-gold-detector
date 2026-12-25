@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v13/);
+  assert.match(sw, /diy-gold-detector-raw-v14/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -65,5 +65,18 @@ test('Arabic voice feedback is an optional mode and keeps existing detector UI a
   assert.match(app, /'لا توجد إشارة صالحة'/);
   assert.match(app, /utterance\.lang = 'ar-SA'/);
   assert.match(app, /lastSpokenState === key/);
-  assert.match(sw, /diy-gold-detector-raw-v13/);
+  assert.match(sw, /diy-gold-detector-raw-v14/);
+});
+
+
+test('Bluetooth selection uses the explicitly selected audio input and never silently falls back', () => {
+  const engine = fs.readFileSync(path.join(www, 'audio-engine.js'), 'utf8');
+  const app = fs.readFileSync(path.join(www, 'app.js'), 'utf8');
+  assert.match(engine, /resolveBluetoothAudioInput\(preferredDeviceId = ''\)/);
+  assert.match(engine, /inputs\.find\(\(d\) => d\.deviceId === preferredDeviceId\)/);
+  assert.match(engine, /deviceId: \{ exact: selectedInputId \}/);
+  assert.match(engine, /تم رفض التحويل إلى مايك الهاتف/);
+  assert.match(engine, /addEventListener\('devicechange'/);
+  assert.match(app, /البلوتوث متصل/);
+  assert.match(app, /البلوتوث غير متصل/);
 });
