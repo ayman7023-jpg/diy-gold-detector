@@ -182,14 +182,18 @@
     }
   }
 
+  function stripArabicDiacritics(value) {
+    return String(value).replace(/[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]/g, '');
+  }
+
   function speakFeedback(key, phrase) {
     if (state.feedbackMode !== 'voice' || !('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) return;
     if (lastSpokenState === key) return;
     lastSpokenState = key;
     try {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(phrase);
-      utterance.lang = 'ar-SA';
+      const utterance = new SpeechSynthesisUtterance(stripArabicDiacritics(phrase));
+      utterance.lang = 'ar';
       utterance.rate = 0.92;
       utterance.pitch = 1;
       window.speechSynthesis.speak(utterance);
