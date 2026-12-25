@@ -53,3 +53,17 @@ test('3D response renderer defines seven progressive geometry stages and hides t
   assert.match(renderer, /scales=\[\.14,\.27,\.40,\.54,\.68,\.83,1\.0\]/);
   assert.match(renderer, /gl\.drawArrays\(level\.primitive,0,level\.count\)/);
 });
+
+
+test('Arabic voice feedback is an optional mode and keeps existing detector UI assets', () => {
+  const app = fs.readFileSync(path.join(www, 'app.js'), 'utf8');
+  assert.match(html, /id="feedbackMode"/);
+  assert.match(html, /value="voice">النظام الصوتي/);
+  assert.match(app, /speakFeedback\('precious', 'يوجد معدن ثمين'\)/);
+  assert.match(app, /speakFeedback\('ferrous', 'يوجد معدن حديدي'\)/);
+  assert.match(app, /'اضغط زر تعيين المرجعي'/);
+  assert.match(app, /'لا توجد إشارة صالحة'/);
+  assert.match(app, /utterance\.lang = 'ar-SA'/);
+  assert.match(app, /lastSpokenState === key/);
+  assert.match(sw, /diy-gold-detector-raw-v13/);
+});
