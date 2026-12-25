@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v14/);
+  assert.match(sw, /diy-gold-detector-raw-v15/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -73,9 +73,11 @@ test('Bluetooth selection uses the explicitly selected audio input and never sil
   const engine = fs.readFileSync(path.join(www, 'audio-engine.js'), 'utf8');
   const app = fs.readFileSync(path.join(www, 'app.js'), 'utf8');
   assert.match(engine, /resolveBluetoothAudioInput\(preferredDeviceId = ''\)/);
-  assert.match(engine, /inputs\.find\(\(d\) => d\.deviceId === preferredDeviceId\)/);
+  assert.match(engine, /d.deviceId === preferredDeviceId && bluetoothLabel\(d\)/);
   assert.match(engine, /deviceId: \{ exact: selectedInputId \}/);
-  assert.match(engine, /تم رفض التحويل إلى مايك الهاتف/);
+  assert.match(engine, /تم إيقاف التحليل لمنع استخدام مايك الهاتف/);
+  assert.match(engine, /!selectedInputId \|\| !actualDeviceId \|\| actualDeviceId !== selectedInputId/);
+  assert.match(engine, /مصدر الصوت الذي فتحه المتصفح لا يحمل تعريف سماعة بلوتوث/);
   assert.match(engine, /addEventListener\('devicechange'/);
   assert.match(app, /البلوتوث متصل/);
   assert.match(app, /البلوتوث غير متصل/);
