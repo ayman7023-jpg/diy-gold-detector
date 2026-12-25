@@ -428,10 +428,14 @@
     $('toggleMeasureBtn').classList.add('is-running');
     await acquireWakeLock();
 
+    engine.onBluetoothStatus = (connected, message) => {
+      if (state.bluetooth.enabled) setText('bluetoothStatus', connected ? 'البلوتوث متصل' : 'البلوتوث غير متصل');
+    };
+
     await engine.start(
       handleAudioAnalysis,
       (message) => {
-        if (state.bluetooth.enabled) setText('bluetoothStatus', 'تعذر العثور على مدخل Bluetooth صوتي صالح.');
+        if (state.bluetooth.enabled) setText('bluetoothStatus', 'البلوتوث غير متصل');
         stopAnalysis();
         setStatus('تعذر تشغيل مدخل الصوت', 'error');
         setText('signalQualityNote', message || 'تحقق من صلاحيات الميكروفون ومدخل الصوت');
@@ -453,7 +457,11 @@
       bluetoothEnabled: state.bluetooth.enabled
     });
     if (state.bluetooth.enabled) {
-      setText('bluetoothStatus', 'تم اختيار مدخل صوت يظهره النظام؛ يلزم اختبار مرور إشارة الدارة فعلياً.');
+      const inputTrack = engine.mediaStream && engine.mediaStream.getAudioTracks()[0];
+      const inputLabel = inputTrack && inputTrack.label ? ' — ' + inputTrack.label : '';
+      setText('bluetoothStatus', inputTrack && inputTrack.readyState === 'live'
+        ? 'البلوتوث متصل' + inputLabel
+        : 'البلوتوث غير متصل');
     }
     setStatus('جاري تحليل الإشارة', 'balanced');
     setText('signalQualityNote', 'بانتظار التقاط إشارة صالحة');
@@ -838,8 +846,9 @@
       state.bluetooth.enabled = Boolean(event.target.checked);
       saveSettings();
       setText('bluetoothStatus', state.bluetooth.enabled
-        ? 'سيتم البحث عن مدخل Bluetooth عند بدء التحليل'
+        ? 'بانتظار اتصال سماعة البلوتوث وبدء التحليل'
         : 'Bluetooth غير مفعّل');
+      if (!state.bluetooth.enabled) setText('bluetoothStatus', 'Bluetooth غير مفعّل');
       if (state.isRunning) await restartAnalysis();
     });
 
