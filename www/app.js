@@ -846,7 +846,9 @@
       state.bluetooth.enabled = Boolean(event.target.checked);
       saveSettings();
       setText('bluetoothStatus', state.bluetooth.enabled
-        ? 'بانتظار اتصال سماعة البلوتوث وبدء التحليل'
+        ? (state.isRunning
+            ? 'جاري التحقق من مدخل سماعة البلوتوث...'
+            : 'فعّل التحليل للتحقق من مدخل سماعة البلوتوث؛ مايك الهاتف لن يُستخدم')
         : 'Bluetooth غير مفعّل');
       if (!state.bluetooth.enabled) setText('bluetoothStatus', 'Bluetooth غير مفعّل');
       if (state.isRunning) await restartAnalysis();
@@ -866,6 +868,17 @@
     $('audioInputSelect').addEventListener('change', async (event) => {
       state.selectedInputId = event.target.value || '';
       saveSettings();
+      if (state.bluetooth.enabled && !state.isRunning) {
+        const selectedOption = event.target.selectedOptions && event.target.selectedOptions[0];
+        const label = String(selectedOption && selectedOption.textContent || '').toLowerCase();
+        const looksBluetooth = [
+          'bluetooth', 'hands-free', 'hands free', 'headset',
+          'airpods', 'buds', 'hfp', 'hsp'
+        ].some((key) => label.includes(key));
+        setText('bluetoothStatus', state.selectedInputId && looksBluetooth
+          ? 'تم اختيار مدخل السماعة؛ اضغط بدء التحليل للتحقق من الاتصال'
+          : 'لم يتم تأكيد اختيار مدخل بلوتوث؛ مايك الهاتف لن يُستخدم');
+      }
       if (state.isRunning) await restartAnalysis();
     });
 
