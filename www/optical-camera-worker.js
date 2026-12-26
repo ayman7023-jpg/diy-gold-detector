@@ -40,43 +40,49 @@ self.onmessage = (event) => {
       return;
     }
     if(mode==='display'){
-      // Local seven-segment OCR. The ROI is divided into six equal digit cells.
-      const patterns={119:'0',36:'1',93:'2',109:'3',46:'4',107:'5',123:'6',37:'7',127:'8',111:'9'};
-      const digits=[];
+      // Local seven-segment OCR; sample the seven segment regions in six digit cells.
+      const patterns={63:'0',6:'1',91:'2',79:'3',102:'4',109:'5',125:'6',7:'7',127:'8',111:'9'};
+      const boxes=[[.22,.04,.78,.16],[.72,.12,.92,.48],[.72,.53,.92,.88],[.22,.82,.78,.96],[.08,.53,.28,.88],[.08,.12,.28,.48],[.22,.43,.78,.57]];
+      const sample=(xa,ya,xb,yb)=>{
+        let sum=0,n=0;
+        const sx=x0+Math.floor(xa),ex=x0+Math.max(Math.floor(xa)+1,Math.floor(xb));
+        const sy=y0+Math.floor(ya),ey=y0+Math.max(Math.floor(ya)+1,Math.floor(yb));
+        for(let y=sy;y<Math.min(y0+rh,ey);y+=2)for(let x=sx;x<Math.min(x0+rw,ex);x+=2){
+          const p=(y*width+x)*4;sum+=pixels[p]*.2126+pixels[p+1]*.7152+pixels[p+2]*.0722;n++;
+        }
+        return sum/Math.max(1,n);
+      };
+      const digits=[];let decoded=0;
       for(let d=0;d<6;d++){
-        const xa=Math.floor(d*rw/6), xb=Math.floor((d+1)*rw/6);
-        const cw=xb-xa, cy=(rh-1)/2;
-        const boxes=[[.22,.04,.78,.16],[.72,.12,.92,.48],[.72,.53,.92,.88],[.22,.82,.78,.96],[.08,.53,.28,.88],[.08,.12,.28,.48],[.22,.43,.78,.57]];
-        let mask=0;
-        boxes.forEach((b,i)=>{
-          let sum=0,n=0;
-          const sx=xa+Math.floor(b[0]*cw), ex=xa+Math.max(1,Math.floor(b[2]*cw));
-          const sy=Math.floor(b[1]*rh), ey=Math.max(sy+1,Math.floor(b[3]*rh));
-          for(let y=sy;y<ey;y+=2) for(let x=sx;x<ex;x+=2){sum+=row[y];n++;}
-          const avg=sum/Math.max(1,n);
-          if(avg>115) mask|=(1<<i);
-        });
-        if(patterns[mask]) digits.push(patterns[mask]);
+        const xa=d*rw/6,xb=(d+1)*rw/6,cw=xb-xa,levels=[];
+        for(const b of boxes)levels.push(sample(xa+b[0]*cw,y0-y0+b[1]*rh,xa+b[2]*cw,b[3]*rh));
+        const lo=Math.min(...levels),hi=Math.max(...levels),threshold=lo+(hi-lo)*.52;
+        let mask=0;levels.forEach((v,i)=>{if(v>threshold)mask|=(1<<i);});
+        if(patterns[mask]){digits.push(patterns[mask]);decoded++;}
       }
-      const rawReading=digits.length?Number(digits.join('')):null;
-      self.postMessage({ok:rawReading!==null,rawReading,confidence:digits.length/6,mode:'display',reason:rawReading===null?'seven-segment OCR could not decode this display': ''});
+      const rawReading=digits.length===6?Number(digits.join('')):null;
+      self.postMessage({ok:rawReading!==null,rawReading,confidence:decoded/6,mode:'display',reason:rawReading===null?'seven-segment OCR could not decode this display':''});
       return;
     }
     if(mode==='gauge'){
-      // Detect a high-contrast needle extending from the ROI centre.
-      const cx=rw/2, cy=rh/2, maxR=Math.min(rw,rh)*0.43;
-      let bestAngle=null,bestScore=0;
+      // Find the darkest radial line (needle) against a brighter gauge face.
+      const cx=rw/2,cy=rh/2,maxR=Math.min(rw,rh)*.43;
+      let bestAngle=null,bestScore=Infinity,secondScore=Infinity;
       for(let deg=-150;deg<=150;deg+=1){
-        const rad=deg*Math.PI/180; let score=0;
-        for(let r=maxR*.18;r<maxR;r+=2){
-          const x=Math.round(cx+Math.cos(rad)*r), y=Math.round(cy-Math.sin(rad)*r);
+        const rad=deg*Math.PI/180;let sum=0,n=0;
+        for(let r=maxR*.2;r<maxR;r+=2){
+          const x=Math.round(cx+Math.cos(rad)*r),y=Math.round(cy-Math.sin(rad)*r);
           if(x<0||x>=rw||y<0||y>=rh)continue;
-          score+=row[y];
+          const p=((y0+y)*width+(x0+x))*4;
+          sum+=pixels[p]*.2126+pixels[p+1]*.7152+pixels[p+2]*.0722;n++;
         }
-        if(score>bestScore){bestScore=score;bestAngle=deg;}
+        const score=sum/Math.max(1,n);
+        if(score<bestScore){secondScore=bestScore;bestScore=score;bestAngle=deg;}
+        else if(score<secondScore)secondScore=score;
       }
-      const confidence=bestAngle===null?0:Math.min(1,bestScore/(Math.max(1,maxR)*150));
-      self.postMessage({ok:bestAngle!==null,angleDegrees:bestAngle,confidence,mode:'gauge',reason:'needle angle'});
+      const contrast=Math.max(0,(secondScore-bestScore)/Math.max(1,secondScore));
+      const confidence=Math.min(1,contrast*5);
+      self.postMessage({ok:bestAngle!==null&&confidence>=.08,angleDegrees:bestAngle,confidence,mode:'gauge',reason:'needle angle'});
       return;
     }
     self.postMessage({ok:false,reason:'unsupported_mode',confidence:0});
