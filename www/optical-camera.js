@@ -51,7 +51,7 @@ function onWorkerMessage(e){
   if(!r.ok){status('لا تظهر أشرطة وميض واضحة داخل المنطقة المحددة. جرّب سطحاً أبيض مضاءً بالـLED.');emit('optical-signal',{mode,confidence:r.confidence||0,message:'لا يوجد نمط أشرطة واضح'});return;}
   if(!rowTimeSeconds){status('تم رصد أشرطة مكانية ('+r.periodRows+' صفاً). أدخل تردداً معلوماً واضغط معايرة الكاميرا. FPS: '+measuredFps.toFixed(1));emit('optical-signal',{mode,confidence:0,message:'الكاميرا غير معايرة؛ لا يمكن تحويل الأشرطة إلى Hz بعد.'});return;}
   const frequency=1/(r.periodRows*rowTimeSeconds);
-  if(!Number.isFinite(frequency)||frequency<100||frequency>10000){emit('optical-signal',{mode,confidence:0,message:'القراءة خارج نطاق القياس المعتمد.'});return;}
+  if(!Number.isFinite(frequency)||frequency<1000||frequency>6000){emit('optical-signal',{mode,confidence:0,message:'القراءة خارج نطاق القياس المعتمد.'});return;}
   frequencySamples.push(frequency);if(frequencySamples.length>5)frequencySamples.shift();
   const sorted=[...frequencySamples].sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length/2)];
   lastFrequency=median;
@@ -88,7 +88,7 @@ async function start(){
  }catch(error){stopTracks();status(error&&error.name==='NotAllowedError'?'لم يتم منح إذن الكاميرا.':'تعذر تشغيل الكاميرا: '+(error.message||error));}
 }
 function calibrate(){
- if(!running||mode!=='led'||!Number.isFinite(window.__opticalLastPeriodRows)){status('انتظر حتى تظهر أشرطة LED أولاً.');return;}
+ if(!running||mode!=='led'||!Number.isFinite(window.__opticalLastPeriodRows)||window.__opticalLastConfidence<0.55){status('انتظر ظهور أشرطة LED واضحة بثقة كافية قبل المعايرة.');return;}
  const known=Number($('opticalCalibrationHz').value);
  if(!Number.isFinite(known)||known<1000||known>6000){status('أدخل تردداً معلوماً بين 1000 و6000 Hz.');return;}
  const period=window.__opticalLastPeriodRows;
@@ -103,7 +103,7 @@ function bind(){
  window.addEventListener('pagehide',stop);
 }
 const originalOnWorkerMessage=onWorkerMessage;
-onWorkerMessage=function(e){if(e.data&&Number.isFinite(e.data.periodRows))window.__opticalLastPeriodRows=e.data.periodRows;originalOnWorkerMessage(e);};
+onWorkerMessage=function(e){if(e.data&&Number.isFinite(e.data.periodRows)){window.__opticalLastPeriodRows=e.data.periodRows;window.__opticalLastConfidence=e.data.confidence||0;}originalOnWorkerMessage(e);};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
 window.OpticalCameraInput={stop,get running(){return running;}};
 })();
