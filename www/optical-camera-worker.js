@@ -36,7 +36,7 @@ self.onmessage = (event) => {
       const norm=energy/rh;
       const confidence=Math.max(0,Math.min(1,(best/Math.max(0.0001,norm))*1.15));
       if(bestLag<2 || confidence<0.10){self.postMessage({ok:false,reason:'no_stripes',confidence});return;}
-      self.postMessage({ok:true,periodRows:bestLag,confidence,mode:'led'});
+      self.postMessage({ok:true,periodRows:bestLag,confidence,mode:'led',rowProfile:Array.from(row)});
       return;
     }
     if(mode==='display'){
