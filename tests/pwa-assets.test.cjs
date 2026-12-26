@@ -63,7 +63,7 @@ test('Arabic voice feedback is an optional mode and keeps existing detector UI a
   assert.match(app, /speakFeedback\('ferrous', 'يوجد معدن حديدي'\)/);
   assert.match(app, /'اضغط زر تعيين المرجعي'/);
   assert.match(app, /'لا توجد إشارة صالحة'/);
-  assert.match(app, /utterance\\.lang = 'ar'/);
+  assert.match(app, /utterance\.lang = 'ar'/);
   assert.match(app, /lastSpokenState === key/);
   assert.match(sw, /diy-gold-detector-raw-v14/);
 });
