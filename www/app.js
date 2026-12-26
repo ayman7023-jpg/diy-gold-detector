@@ -776,6 +776,9 @@
   }
 
   function bindEvents() {
+    window.addEventListener('optical-mode-request', () => {
+      if (state.cameraMode !== 'off') setCameraMode('off');
+    });
     window.addEventListener('optical-mode-start', () => {
       if (state.isRunning) stopAnalysis();
       state.opticalRunning = true;
