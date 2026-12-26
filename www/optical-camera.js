@@ -71,6 +71,7 @@ async function start(){
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('المتصفح لا يدعم تشغيل الكاميرا.');return;}
  mode=$('opticalMode').value;status('طلب إذن الكاميرا...');
  try{
+  emit('optical-mode-request',{mode});
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:15}},audio:false});
   video=$('opticalVideo');canvas=$('opticalOverlay');ctx=canvas.getContext('2d',{willReadFrequently:true});
   video.srcObject=stream;await video.play();
@@ -84,7 +85,7 @@ async function start(){
  }catch(error){stopTracks();status(error&&error.name==='NotAllowedError'?'لم يتم منح إذن الكاميرا.':'تعذر تشغيل الكاميرا: '+(error.message||error));}
 }
 function calibrate(){
- if(!running||mode!=='led'||!lastFrequency&&frequencySamples.length===0){status('انتظر حتى تظهر أشرطة LED أولاً.');return;}
+ if(!running||mode!=='led'||!Number.isFinite(window.__opticalLastPeriodRows)){status('انتظر حتى تظهر أشرطة LED أولاً.');return;}
  const known=Number($('opticalCalibrationHz').value);
  if(!Number.isFinite(known)||known<1000||known>6000){status('أدخل تردداً معلوماً بين 1000 و6000 Hz.');return;}
  const period=window.__opticalLastPeriodRows;
