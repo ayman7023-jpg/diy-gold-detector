@@ -88,6 +88,45 @@
       </div>
     </section>
 
+    <section class="settings-card optical-card" aria-label="الكاميرا البصرية">
+      <h2>مصدر القياس: الكاميرا البصرية</h2>
+      <p class="setting-hint">يحلل هذا المصدر نمط الإضاءة الذي يسجله مستشعر الكاميرا. قياس 1–6 kHz تجريبي ويحتاج معايرة خاصة بكاميرا الهاتف.</p>
+      <div class="source-control">
+        <label for="opticalMode">طريقة التحليل البصري</label>
+        <select id="opticalMode">
+          <option value="led">وميض LED عالي التردد (1–6 kHz)</option>
+          <option value="display">شاشة رقمية (أرقام سباعية المقاطع)</option>
+          <option value="gauge">مؤشر قياس تناظري</option>
+        </select>
+      </div>
+      <div class="optical-preview" id="opticalPreview">
+        <video id="opticalVideo" playsinline muted autoplay></video>
+        <canvas id="opticalOverlay"></canvas>
+        <div id="opticalRoi" class="optical-roi" role="slider" aria-label="منطقة التحليل، اسحب لتغيير موضعها">
+          <span>منطقة التحليل</span><i></i>
+        </div>
+      </div>
+      <div class="optical-controls">
+        <label>تردد معلوم للمعايرة (Hz)
+          <input id="opticalCalibrationHz" type="number" min="1000" max="6000" step="1" value="3000" />
+        </label>
+        <button id="opticalCalibrateBtn" type="button" class="secondary-action" disabled>معايرة الكاميرا عند هذا التردد</button>
+      </div>
+      <div class="optical-controls">
+        <label>الحد الأدنى لقيمة المقياس
+          <input id="opticalGaugeMin" type="number" value="0" step="0.1" />
+        </label>
+        <label>الحد الأعلى لقيمة المقياس
+          <input id="opticalGaugeMax" type="number" value="6000" step="0.1" />
+        </label>
+      </div>
+      <div class="optical-actions">
+        <button id="opticalStartBtn" type="button" class="primary-action">تشغيل الكاميرا البصرية</button>
+        <span id="opticalStatus" class="source-status" aria-live="polite">الكاميرا البصرية متوقفة</span>
+      </div>
+      <p class="setting-hint">لأفضل فرصة لظهور أشرطة Rolling Shutter: وجّه LED إلى سطح أبيض مطفأ بحيث يضيء مساحة واضحة، ثبّت الهاتف، واجعل السطح مضاءً دون تشبع. لا يكفي تصوير نقطة LED صغيرة دائماً. لا تعرض قيمة Hz قبل نجاح المعايرة.</p>
+    </section>
+
     <section class="settings-card">
       <h2>إعدادات الاستجابة</h2>
       <div class="settings-grid">
@@ -150,6 +189,7 @@
 
   <script src="audio-engine.js"></script>
   <script src="detector-3d.js"></script>
+  <script src="optical-camera.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
