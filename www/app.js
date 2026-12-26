@@ -8,7 +8,6 @@
 
   const state = {
     isRunning: false,
-    opticalRunning: false,
     cameraMode: 'off',
     currentFrequency: null,
     referenceFrequency: null,
@@ -130,7 +129,7 @@
 
   function updateReferenceButton() {
     const button = $('setReferenceBtn');
-    if (button) button.disabled = (!state.isRunning && !state.opticalRunning) || state.currentFrequency === null;
+    if (button) button.disabled = !state.isRunning || state.currentFrequency === null;
   }
 
   function updateCameraModeButtons() {
@@ -276,7 +275,7 @@
   }
 
   function renderAnalysis(analysis) {
-    if ((!state.isRunning && !state.opticalRunning) || !analysis) return;
+    if (!state.isRunning || !analysis) return;
     state.lastAnalysis = analysis;
 
     if (!analysis.hasSignal ||
@@ -408,10 +407,6 @@
 
   async function startAnalysis() {
     if (state.isRunning) return;
-    if (state.opticalRunning) {
-      window.dispatchEvent(new CustomEvent('optical-stop-request'));
-      state.opticalRunning = false;
-    }
     setStatus('طلب إذن مدخل الصوت...', 'balanced');
     setText('signalQualityNote', 'جاري تهيئة محرك التحليل');
 
@@ -637,7 +632,6 @@
 
   async function setCameraMode(mode) {
     if (!['off', 'camera', '3d'].includes(mode)) return;
-    if (mode !== 'off' && state.opticalRunning) window.dispatchEvent(new CustomEvent('optical-stop-request'));
     state.cameraMode = mode;
     saveSettings();
 
@@ -777,44 +771,6 @@
   }
 
   function bindEvents() {
-    window.addEventListener('optical-mode-request', () => {
-      if (state.cameraMode !== 'off') setCameraMode('off');
-    });
-    window.addEventListener('optical-mode-start', () => {
-      if (state.isRunning) stopAnalysis();
-      state.opticalRunning = true;
-      setStatus('تحليل الكاميرا البصرية يعمل', 'balanced');
-      setText('signalQualityNote', 'بانتظار قراءة بصرية موثوقة');
-      updateReferenceButton();
-    });
-    window.addEventListener('optical-mode-stop', () => {
-      state.opticalRunning = false;
-      state.currentFrequency = null;
-      setText('currentFrequency', '--');
-      setText('frequencyDifference', '--');
-      setText('signalQualityNote', 'التحليل البصري متوقف');
-      setStatus('التحليل البصري متوقف', '');
-      resetResponseVisuals();
-      updateReferenceButton();
-    });
-    window.addEventListener('optical-signal', (event) => {
-      const frame = event.detail || {};
-      if (!state.opticalRunning) return;
-      if (Number.isFinite(frame.normalizedValue) && frame.confidence >= 0.62) {
-        renderAnalysis({
-          hasSignal: true,
-          frequency: frame.normalizedValue,
-          reason: 'ok',
-          rms: 0,
-          windowDurationMs: 0
-        });
-        const confidence = Math.round(frame.confidence * 100);
-        setText('signalQualityNote', 'قراءة بصرية · ثقة ' + confidence + '% · ' + (frame.mode || ''));
-      } else {
-        renderAnalysis({ hasSignal: false, reason: 'no_confident_tone' });
-        setText('signalQualityNote', frame.message || 'لا توجد قراءة بصرية موثوقة؛ تحقق من الإضاءة والمنطقة المحددة.');
-      }
-    });
     $('cameraOffBtn').addEventListener('click', () => setCameraMode('off'));
     $('cameraBtn').addEventListener('click', () => setCameraMode('camera'));
     $('camera3dBtn').addEventListener('click', () => setCameraMode('3d'));
