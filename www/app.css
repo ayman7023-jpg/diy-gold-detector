@@ -435,3 +435,19 @@ input[type="checkbox"] { accent-color: var(--app-blue); width: 16px; height: 16p
   .band-grid { grid-template-columns: 1fr 1fr; }
   .band-grid button { grid-column: 1 / -1; }
 }
+
+/* Isolated optical-camera input UI */
+.optical-preview { position:relative; width:100%; height:clamp(190px,34vh,300px); margin:10px 0; overflow:hidden; border:1px solid var(--app-border); border-radius:12px; background:#02060b; touch-action:none; }
+.optical-preview video { width:100%; height:100%; object-fit:cover; display:block; }
+.optical-preview canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.optical-roi { position:absolute; left:20%; top:20%; width:60%; height:60%; border:2px solid #43e58b; border-radius:5px; box-shadow:0 0 0 999px rgba(0,0,0,.20); color:#fff; font-size:.67rem; text-align:center; touch-action:none; cursor:move; }
+.optical-roi span { position:absolute; top:2px; left:4px; padding:2px 5px; border-radius:4px; background:rgba(0,0,0,.7); }
+.optical-roi i { position:absolute; width:17px; height:17px; right:-7px; bottom:-7px; border:2px solid #fff; border-radius:3px; background:#18a85b; }
+.optical-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:9px 0; }
+.optical-controls label { display:flex; flex-direction:column; gap:5px; color:var(--app-muted); font-size:.76rem; }
+.optical-controls input,.optical-card select { width:100%; min-width:0; padding:9px; border:1px solid var(--app-border); border-radius:8px; color:var(--app-text); background:#0a1727; font:inherit; }
+.optical-actions { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin-top:10px; }
+.optical-actions .primary-action { min-height:42px; padding:8px 13px; border:0; border-radius:9px; font:inherit; font-weight:750; cursor:pointer; }
+.optical-actions .primary-action.is-running { background:var(--app-red); color:#fff; }
+.optical-card .source-status { flex:1; min-width:150px; }
+@media(max-width:520px){.optical-controls{grid-template-columns:1fr 1fr}.optical-roi{font-size:.6rem}}
