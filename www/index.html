@@ -95,8 +95,8 @@
         <label for="opticalMode">طريقة التحليل البصري</label>
         <select id="opticalMode">
           <option value="led">وميض LED عالي التردد (1–6 kHz)</option>
-          <option value="display">شاشة رقمية (أرقام سباعية المقاطع)</option>
-          <option value="gauge">مؤشر قياس تناظري</option>
+          <option value="display">شاشة رقمية (6 خانات سباعية المقاطع)</option>
+          <option value="gauge">مؤشر قياس تناظري (المحور في مركز المنطقة)</option>
         </select>
       </div>
       <div class="optical-preview" id="opticalPreview">
@@ -106,6 +106,7 @@
           <span>منطقة التحليل</span><i></i>
         </div>
       </div>
+      <label class="inline-toggle"><input id="opticalLowPower" type="checkbox" /> توفير الأداء (8 إطارات/ثانية تقريباً)</label>
       <div class="optical-controls">
         <label>تردد معلوم فعلياً للمعايرة (Hz)
           <input id="opticalCalibrationHz" type="number" min="1000" max="6000" step="1" placeholder="مثال: 3000" />
