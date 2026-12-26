@@ -47,6 +47,7 @@ function schedule(){
 function smoothReading(value){readingSamples.push(value);if(readingSamples.length>5)readingSamples.shift();const values=[...readingSamples].sort((a,b)=>a-b);return values[Math.floor(values.length/2)];}
 function onWorkerMessage(e){
  framePending=false;const r=e.data||{};if(!running)return;
+ if(mode==='led')emit('optical-visual-frame',{periodRows:r.periodRows||null,confidence:r.confidence||0,rowProfile:r.rowProfile||[],fps:measuredFps,ok:!!r.ok});
  if(mode==='led'){
   if(!r.ok){status('لا تظهر أشرطة وميض واضحة داخل المنطقة المحددة. جرّب سطحاً أبيض مضاءً بالـLED.');emit('optical-signal',{mode,confidence:r.confidence||0,message:'لا يوجد نمط أشرطة واضح'});return;}
   if(!rowTimeSeconds){status('تم رصد أشرطة مكانية ('+r.periodRows+' صفاً). أدخل تردداً معلوماً واضغط معايرة الكاميرا. FPS: '+measuredFps.toFixed(1));emit('optical-signal',{mode,confidence:0,message:'الكاميرا غير معايرة؛ لا يمكن تحويل الأشرطة إلى Hz بعد.'});return;}
@@ -84,6 +85,7 @@ async function start(){
   const track=stream.getVideoTracks()[0],settings=track&&track.getSettings?track.getSettings():{};
   measuredFps=Number(settings.frameRate)||0;
   status('الكاميرا تعمل · '+(settings.width||video.videoWidth)+'×'+(settings.height||video.videoHeight)+' · FPS '+measuredFps.toFixed(1));
+  emit('optical-camera-info',{width:settings.width||video.videoWidth,height:settings.height||video.videoHeight,fps:measuredFps,mode});
   emit('optical-mode-start',{mode});schedule();
  }catch(error){stopTracks();status(error&&error.name==='NotAllowedError'?'لم يتم منح إذن الكاميرا.':'تعذر تشغيل الكاميرا: '+(error.message||error));}
 }
@@ -93,7 +95,7 @@ function calibrate(){
  if(!Number.isFinite(known)||known<1000||known>6000){status('أدخل تردداً معلوماً بين 1000 و6000 Hz.');return;}
  const period=window.__opticalLastPeriodRows;
  if(!Number.isFinite(period)||period<2){status('لم يتم رصد فترة مكانية صالحة للمعايرة.');return;}
- rowTimeSeconds=1/(known*period);frequencySamples=[];status('تمت معايرة الكاميرا مبدئياً عند '+known+' Hz. اختبرها بمصدر معلوم قبل الاعتماد.');
+ rowTimeSeconds=1/(known*period);frequencySamples=[];status('تمت المعايرة عند '+known+' Hz. اختبرها بتردد معلوم آخر قبل الاعتماد.');emit('optical-calibrated',{knownHz:known,periodRows:period,rowTimeSeconds});
 }
 function bind(){
  setupRoi();$('opticalStartBtn').addEventListener('click',()=>running?stop():start());
