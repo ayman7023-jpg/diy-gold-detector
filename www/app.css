@@ -437,7 +437,7 @@ input[type="checkbox"] { accent-color: var(--app-blue); width: 16px; height: 16p
 }
 
 /* Isolated optical-camera input UI */
-.optical-preview { position:relative; width:100%; height:clamp(190px,34vh,300px); margin:10px 0; overflow:hidden; border:1px solid var(--app-border); border-radius:12px; background:#02060b; touch-action:none; }
+.optical-preview { position:relative; width:100%; aspect-ratio:16/9; height:auto; max-height:300px; margin:10px 0; overflow:hidden; border:1px solid var(--app-border); border-radius:12px; background:#02060b; touch-action:none; }
 .optical-preview video { width:100%; height:100%; object-fit:cover; display:block; }
 .optical-preview canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .optical-roi { position:absolute; left:20%; top:20%; width:60%; height:60%; border:2px solid #43e58b; border-radius:5px; box-shadow:0 0 0 999px rgba(0,0,0,.20); color:#fff; font-size:.67rem; text-align:center; touch-action:none; cursor:move; }
