@@ -358,7 +358,7 @@
   }
 
   function setReference() {
-    if ((!state.isRunning && !state.opticalRunning) || state.currentFrequency === null) return;
+    if (!state.isRunning || state.currentFrequency === null) return;
     state.referenceFrequency = state.currentFrequency;
     renderAnalysis({
       hasSignal: true,
