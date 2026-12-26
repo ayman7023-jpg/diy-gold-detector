@@ -1,4 +1,4 @@
-const CACHE_NAME = 'diy-gold-detector-raw-v15';
+const CACHE_NAME = 'diy-gold-detector-raw-v16';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -8,6 +8,8 @@ const ASSETS_TO_CACHE = [
   './audio-engine.js',
   './frequency-worker.js',
   './detector-3d.js',
+  './optical-camera.js',
+  './optical-camera-worker.js',
   './app.js',
   './icon-192.png',
   './icon-512.png'
