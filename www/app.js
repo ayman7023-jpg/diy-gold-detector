@@ -637,6 +637,7 @@
 
   async function setCameraMode(mode) {
     if (!['off', 'camera', '3d'].includes(mode)) return;
+    if (mode !== 'off' && state.opticalRunning) window.dispatchEvent(new CustomEvent('optical-stop-request'));
     state.cameraMode = mode;
     saveSettings();
 
