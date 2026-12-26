@@ -107,8 +107,8 @@
         </div>
       </div>
       <div class="optical-controls">
-        <label>تردد معلوم للمعايرة (Hz)
-          <input id="opticalCalibrationHz" type="number" min="1000" max="6000" step="1" value="3000" />
+        <label>تردد معلوم فعلياً للمعايرة (Hz)
+          <input id="opticalCalibrationHz" type="number" min="1000" max="6000" step="1" placeholder="مثال: 3000" />
         </label>
         <button id="opticalCalibrateBtn" type="button" class="secondary-action" disabled>معايرة الكاميرا عند هذا التردد</button>
       </div>
@@ -124,7 +124,7 @@
         <button id="opticalStartBtn" type="button" class="primary-action">تشغيل الكاميرا البصرية</button>
         <span id="opticalStatus" class="source-status" aria-live="polite">الكاميرا البصرية متوقفة</span>
       </div>
-      <p class="setting-hint">لأفضل فرصة لظهور أشرطة Rolling Shutter: وجّه LED إلى سطح أبيض مطفأ بحيث يضيء مساحة واضحة، ثبّت الهاتف، واجعل السطح مضاءً دون تشبع. لا يكفي تصوير نقطة LED صغيرة دائماً. لا تعرض قيمة Hz قبل نجاح المعايرة.</p>
+      <p class="setting-hint">لأفضل فرصة لظهور أشرطة Rolling Shutter: وجّه LED إلى سطح أبيض مطفأ بحيث يضيء مساحة واضحة، ثبّت الهاتف، واجعل السطح مضاءً دون تشبع. لا يكفي تصوير نقطة LED صغيرة دائماً. لا تضع قيمة تقديرية للمعايرة؛ يجب أن يكون التردد المدخل معلوماً فعلياً. لا تعرض قيمة Hz قبل نجاح المعايرة.</p>
     </section>
 
     <section class="settings-card">
