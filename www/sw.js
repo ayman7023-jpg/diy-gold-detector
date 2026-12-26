@@ -1,7 +1,10 @@
-const CACHE_NAME = 'diy-gold-detector-raw-v16';
+const CACHE_NAME = 'diy-gold-detector-raw-v17';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
+  './optical.html',
+  './optical-page.css',
+  './optical-page.js',
   './styles.css',
   './app.css',
   './manifest.json',
