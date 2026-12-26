@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v15/);
+  assert.match(sw, /diy-gold-detector-raw-v16/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -81,4 +81,24 @@ test('Bluetooth selection uses the explicitly selected audio input and never sil
   assert.match(engine, /addEventListener\('devicechange'/);
   assert.match(app, /البلوتوث متصل/);
   assert.match(app, /البلوتوث غير متصل/);
+});
+
+test('optical camera input is isolated, offline-cached, and does not use the audio engine', () => {
+  const optical = fs.readFileSync(path.join(www, 'optical-camera.js'), 'utf8');
+  const worker = fs.readFileSync(path.join(www, 'optical-camera-worker.js'), 'utf8');
+  const app = fs.readFileSync(path.join(www, 'app.js'), 'utf8');
+  const cached = new Set(precacheEntries(sw));
+  assert.ok(cached.has('./optical-camera.js'));
+  assert.ok(cached.has('./optical-camera-worker.js'));
+  assert.match(html, /id="opticalMode"/);
+  assert.match(html, /optical-camera.js/);
+  assert.match(optical, /getUserMedia/);
+  assert.match(optical, /optical-signal/);
+  assert.match(optical, /optical-stop-request/);
+  assert.match(worker, /periodRows/);
+  assert.match(worker, /confidence/);
+  assert.match(worker, /seven-segment/);
+  assert.match(worker, /gauge/);
+  assert.match(app, /opticalRunning/);
+  assert.match(app, /optical-mode-start/);
 });
