@@ -25,7 +25,7 @@ function analyze(){
  if(s.current===null||s.reference===null){s.delta=null;s.kind='balanced';s.strength=0;update();return;}
  s.delta=s.current-s.reference;const a=Math.abs(s.delta),t=tol();
  if(a<=t){s.kind='balanced';s.strength=0;}
- else{const signed=s.delta*(s.invert?-1:1);s.kind=signed>0?'precious':'ferrous';s.strength=clamp((a-t)/Math.max(1,span()),0,1);}
+ else{const signed=s.delta*(s.invert?-1:1);s.kind=signed>0?'precious':'ferrous';s.strength=clamp(a/Math.max(1,span()),0,1);}
  update();
 }
 function setLayout(layout){
@@ -75,7 +75,7 @@ function drawTerrain(c,w,h,now){
  c.fillStyle=color();c.font='bold '+Math.max(12,h*.034)+'px system-ui';c.fillText(s.kind==='balanced'?'NO METAL':s.kind==='precious'?'PRECIOUS METAL':'FERROUS METAL',w/2,h*.29);
 }
 function frame(now){
- s.raf=requestAnimationFrame(frame);if(now-s.lastDraw<33)return;s.lastDraw=now;resize();
+ s.raf=requestAnimationFrame(frame);const interval=s.camera?33:100;if(now-s.lastDraw<interval)return;s.lastDraw=now;resize();
  const w=canvas.width,h=canvas.height,c=ctx;c.clearRect(0,0,w,h);
  c.save();c.strokeStyle='rgba(90,163,154,.22)';c.lineWidth=1;c.strokeRect(w*.025,h*.06,w*.95,h*.88);
  if(s.layout==='architect')drawArchitect(c,w,h);else if(s.layout==='radar')drawRadar(c,w,h,now);else drawTerrain(c,w,h,now);
