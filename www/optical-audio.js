@@ -30,13 +30,13 @@ async function start(){
  stream=await navigator.mediaDevices.getUserMedia(constraints);const track=stream.getAudioTracks()[0];if(!track||track.readyState!=='live')throw new Error('لم يتم فتح مدخل صوت حي.');
  if(mode==='bluetooth'){const actual=track.getSettings?track.getSettings().deviceId:'',inputs=await navigator.mediaDevices.enumerateDevices(),entry=inputs.find(d=>d.kind==='audioinput'&&d.deviceId===actual);if(!selected||actual!==selected||!isBluetoothLabel(entry&&entry.label||track.label))throw new Error('تعذر تأكيد مدخل البلوتوث المحدد؛ أوقفنا التحليل لمنع التحويل إلى مايك الهاتف.');}
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('Web Audio غير مدعوم.');ctx=new AC();if(ctx.state==='suspended')await ctx.resume();
- source=ctx.createMediaStreamSource(stream);gain=ctx.createGain();gain.gain.value=mode==='mic'?8:1;processor=ctx.createScriptProcessor(1024,1,1);outputMute=ctx.createGain();outputMute.gain.value=0;worker=new Worker('./optical-dsp-worker.js');
+ source=ctx.createMediaStreamSource(stream);gain=ctx.createGain();gain.gain.value=mode==='mic'?15.85:1;processor=ctx.createScriptProcessor(1024,1,1);outputMute=ctx.createGain();outputMute.gain.value=0;worker=new Worker('./optical-dsp-worker.js');
  worker.onmessage=e=>{const m=e.data||{};if(m.type==='analysis'&&m.result)window.dispatchEvent(new CustomEvent('hud-audio-analysis',{detail:m.result}));if(m.type==='ready')$('hudSampleInfo').textContent='معدل العينات: '+Math.round(ctx.sampleRate)+' Hz';};
  worker.onerror=()=>setStatus('تعطل عامل تحليل التردد الخلفي.');worker.postMessage({type:'init',sampleRate:ctx.sampleRate,bandConfig:band()});
  processor.onaudioprocess=e=>{if(!running||!worker)return;const copy=new Float32Array(e.inputBuffer.getChannelData(0));worker.postMessage({type:'samples',buffer:copy.buffer},[copy.buffer]);};
  source.connect(gain);gain.connect(processor);processor.connect(outputMute);outputMute.connect(ctx.destination);running=true;
  $('hudAudioToggle').textContent='إيقاف تحليل التردد';$('hudAudioToggle').classList.add('is-running');$('hudRunState').textContent='التحليل يعمل';$('hudSetReference').disabled=false;
- $('hudGainInfo').textContent=mode==='mic'?'كسب المايك: AGC + ×8 رقمي':'كسب الإدخال: ×1';
+ $('hudGainInfo').textContent=mode==='mic'?'كسب المايك: AGC +24 dB رقمي':'كسب الإدخال: ×1';
  setStatus(mode==='bluetooth'?'البلوتوث متصل وتم التحقق من المدخل.':mode==='aux'?'تم فتح المدخل السلكي/الخارجي المحدد.':'تم تشغيل مايك الهاتف مع تعزيز الكسب.');
  window.dispatchEvent(new CustomEvent('hud-audio-state',{detail:{running:true,mode,sampleRate:ctx.sampleRate}}));
  track.addEventListener('ended',()=>{if(running){setStatus('انقطع مدخل الصوت.');stop();}});
