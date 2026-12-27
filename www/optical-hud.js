@@ -202,8 +202,8 @@ function bind(){
  $('hudSensitivityMinus').addEventListener('click',()=>step('hudSensitivity',-5,10,200,0));
  $('hudSensitivityPlus').addEventListener('click',()=>step('hudSensitivity',5,10,200,0));
  $('hudSensitivity').addEventListener('input',()=>{$('hudSensitivityValue').textContent=fmt(span(),0)+' Hz';analyze();});
- window.addEventListener('hud-audio-analysis',e=>{const a=e.detail||{};if(a.hasSignal&&Number.isFinite(a.frequency)){s.current=a.frequency;s.confidence=a.confidence||0;analyze();$('hudSetReference').disabled=false;}else{$('hudSignalState').textContent='إشارة غير موثوقة';}});
- window.addEventListener('hud-audio-state',e=>{const d=e.detail||{};$('hudRunState').textContent=d.running?'التحليل يعمل':'التحليل متوقف';if(!d.running){s.current=null;s.delta=null;s.strength=0;s.velocity=0;s.stability=0;s.deltaNorm=0;s.lastMetricAt=0;s.lastMetricDelta=null;s.phasePoints=[];s.history=[];update();}});
+ window.addEventListener('hud-audio-analysis',e=>{const a=e.detail||{};if(a.hasSignal&&Number.isFinite(a.frequency)){s.current=a.frequency;s.confidence=a.confidence||0;analyze();$('hudSetReference').disabled=false;}else{s.current=null;s.delta=null;s.kind='balanced';s.strength=0;s.velocity=0;s.stability=0;s.deltaNorm=0;s.lastMetricAt=0;s.lastMetricDelta=null;s.lastAlertKind='balanced';$('hudSignalState').textContent='إشارة غير موثوقة';update();}});
+ window.addEventListener('hud-audio-state',e=>{const d=e.detail||{};$('hudRunState').textContent=d.running?'التحليل يعمل':'التحليل متوقف';if(!d.running){s.current=null;s.delta=null;s.kind='balanced';s.strength=0;s.velocity=0;s.stability=0;s.deltaNorm=0;s.lastMetricAt=0;s.lastMetricDelta=null;s.lastAlertKind='balanced';s.phasePoints=[];s.history=[];update();}});
  window.addEventListener('pagehide',()=>{if(s.stream)s.stream.getTracks().forEach(t=>t.stop());if(s.alertContext)s.alertContext.close().catch(()=>{});cancelAnimationFrame(s.raf);});
  $('hudToleranceValue').textContent=fmt(tol(),1)+' Hz';$('hudSensitivityValue').textContent=fmt(span(),0)+' Hz';$('hudToleranceValue').textContent=fmt(tol(),1)+' Hz';setLayout('architect');update();s.raf=requestAnimationFrame(frame);
 }
