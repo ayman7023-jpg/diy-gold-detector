@@ -123,3 +123,23 @@ test('optical HUD is independent and ships three lightweight layouts with shared
   assert.doesNotMatch(hud, /WebGL|THREE\.js/);
   assert.doesNotMatch(fs.readFileSync(path.join(www, 'app.js'), 'utf8'), /hud-audio|hudCameraToggle/);
 });
+
+
+test('three additional optical systems are selectable and use shared tolerance/sensitivity state', () => {
+  const opticalHtml = fs.readFileSync(path.join(www, 'optical.html'), 'utf8');
+  const hud = fs.readFileSync(path.join(www, 'optical-hud.js'), 'utf8');
+  const css = fs.readFileSync(path.join(www, 'optical-page.css'), 'utf8');
+  const swSource = fs.readFileSync(path.join(www, 'sw.js'), 'utf8');
+  for (const layout of ['waterfall', 'phase', 'pinpoint']) assert.ok(opticalHtml.includes('data-layout="' + layout + '"'));
+  assert.match(hud, /function drawWaterfall/);
+  assert.match(hud, /function drawPhase/);
+  assert.match(hud, /function drawPinpoint/);
+  assert.match(hud, /s\.phasePoints\.length>30/);
+  assert.match(hud, /s\.history\.push/);
+  assert.match(hud, /s\.stability=clamp/);
+  assert.match(hud, /s\.peakHold/);
+  assert.match(hud, /Math\.abs\(s\.slope\)<1\.5/);
+  assert.match(opticalHtml, /min="10" max="200"/);
+  assert.match(css, /\.hud-layout-btn\.new-system/);
+  assert.match(swSource, /diy-gold-detector-raw-v21/);
+});
