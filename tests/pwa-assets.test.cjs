@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v22/);
+  assert.match(sw, /diy-gold-detector-raw-v23/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -65,7 +65,7 @@ test('Arabic voice feedback is an optional mode and keeps existing detector UI a
   assert.match(app, /'لا توجد إشارة صالحة'/);
   assert.match(app, /utterance\.lang = 'ar'/);
   assert.match(app, /lastSpokenState === key/);
-  assert.match(sw, /diy-gold-detector-raw-v22/);
+  assert.match(sw, /diy-gold-detector-raw-v23/);
 });
 
 
@@ -141,5 +141,19 @@ test('three additional optical systems are selectable and use shared tolerance/s
   assert.match(hud, /Math\.abs\(s\.slope\)<1\.5/);
   assert.match(opticalHtml, /min="10" max="200"/);
   assert.match(css, /\.hud-layout-btn\.new-system/);
-  assert.match(swSource, /diy-gold-detector-raw-v22/);
+  assert.match(swSource, /diy-gold-detector-raw-v23/);
+});
+
+
+test('optical audio alert is shared by all layouts, respects tolerance, and rearms after signal loss', () => {
+  const hud = fs.readFileSync(path.join(www, 'optical-hud.js'), 'utf8');
+  const opticalHtml = fs.readFileSync(path.join(www, 'optical.html'), 'utf8');
+  assert.match(opticalHtml, /id="hudAlertToggle"/);
+  assert.match(hud, /if\(a<=t\)\{s\.kind='balanced'/);
+  assert.match(hud, /if\(s\.kind!==s\.lastAlertKind\)\{s\.lastAlertKind=s\.kind;if\(s\.kind!=='balanced'\)playAlert\(s\.kind\);\}/);
+  assert.match(hud, /tones=kind==='precious'/);
+  assert.match(hud, /s\.lastAlertKind='balanced';\$\('hudSignalState'\)\.textContent='إشارة غير موثوقة'/);
+  assert.match(hud, /if\(!d\.running\)\{s\.current=null;s\.delta=null;s\.kind='balanced'/);
+  assert.match(hud, /if\(s\.kind!=='balanced'\)playAlert\(s\.kind\)/);
+  assert.match(hud, /function setLayout\(layout\)/);
 });
