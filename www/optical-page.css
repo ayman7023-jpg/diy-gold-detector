@@ -20,3 +20,6 @@
 .hud-step-btn:active{transform:scale(.96);background:#174b3d}
 .hud-range-field small{line-height:1.6}
 @media(max-width:460px){.hud-stepper{grid-template-columns:54px minmax(0,1fr) 54px;gap:8px}.hud-step-btn{height:50px;min-width:54px}}
+
+.hud-button.alert{border-color:#8b7040;background:rgba(45,35,14,.96);color:#f6d98a}
+.hud-button.alert.is-alert-on{border-color:#35e69a;background:rgba(12,58,42,.98);color:#9fffd0;box-shadow:0 0 12px rgba(53,230,154,.2)}
