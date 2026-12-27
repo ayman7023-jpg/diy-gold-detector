@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v18/);
+  assert.match(sw, /diy-gold-detector-raw-v19/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -65,7 +65,7 @@ test('Arabic voice feedback is an optional mode and keeps existing detector UI a
   assert.match(app, /'لا توجد إشارة صالحة'/);
   assert.match(app, /utterance\.lang = 'ar'/);
   assert.match(app, /lastSpokenState === key/);
-  assert.match(sw, /diy-gold-detector-raw-v18/);
+  assert.match(sw, /diy-gold-detector-raw-v19/);
 });
 
 
@@ -96,6 +96,12 @@ test('optical HUD is independent and ships three lightweight layouts with shared
   assert.match(html, /href="optical\.html"/);
   for (const layout of ['architect', 'radar', 'terrain']) assert.ok(opticalHtml.includes('data-layout="' + layout + '"'));
   for (const id of ['hudCameraToggle', 'hudInvert', 'hudTolerance', 'hudSensitivity', 'hudAudioSource']) assert.ok(opticalHtml.includes('id="' + id + '"'));
+  for (const id of ['hudToleranceMinus','hudTolerancePlus','hudSensitivityMinus','hudSensitivityPlus']) assert.ok(opticalHtml.includes('id="' + id + '"'));
+  assert.match(opticalHtml, /0 Hz = أقصى حساسية/);
+  assert.match(hud, /function label\(\)/);
+  assert.match(hud, /معدن ثمين/);
+  assert.match(hud, /معدن حديدي/);
+  assert.match(css, /\.hud-step-btn/);
   assert.ok(hud.includes('function drawArchitect'));
   assert.ok(hud.includes('function drawRadar'));
   assert.ok(hud.includes('function drawTerrain'));
