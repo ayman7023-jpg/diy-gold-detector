@@ -83,29 +83,36 @@ test('Bluetooth selection uses the explicitly selected audio input and never sil
   assert.match(app, /البلوتوث غير متصل/);
 });
 
-test('optical technology is hosted on a dedicated standalone page', () => {
-  const optical = fs.readFileSync(path.join(www, 'optical-camera.js'), 'utf8');
-  const worker = fs.readFileSync(path.join(www, 'optical-camera-worker.js'), 'utf8');
-  const opticalPage = fs.readFileSync(path.join(www, 'optical-page.js'), 'utf8');
+test('optical HUD is independent and ships three lightweight layouts with shared DSP controls', () => {
   const opticalHtml = fs.readFileSync(path.join(www, 'optical.html'), 'utf8');
+  const hud = fs.readFileSync(path.join(www, 'optical-hud.js'), 'utf8');
+  const audio = fs.readFileSync(path.join(www, 'optical-audio.js'), 'utf8');
+  const dsp = fs.readFileSync(path.join(www, 'optical-dsp-worker.js'), 'utf8');
+  const css = fs.readFileSync(path.join(www, 'optical-page.css'), 'utf8');
   const cached = new Set(precacheEntries(sw));
-  assert.ok(cached.has('./optical.html'));
-  assert.ok(cached.has('./optical-page.css'));
-  assert.ok(cached.has('./optical-page.js'));
-  assert.ok(cached.has('./optical-camera.js'));
-  assert.ok(cached.has('./optical-camera-worker.js'));
-  assert.match(html, /href="optical\.html"/);
-  assert.doesNotMatch(html, /id="opticalMode"/);
-  assert.doesNotMatch(html, /optical-camera\.js/);
-  assert.match(opticalHtml, /id="opticalMode"/);
-  assert.match(opticalHtml, /id="opticalSignalGraph"/);
-  assert.match(opticalHtml, /optical-camera\.js/);
-  assert.match(optical, /getUserMedia/);
-  assert.match(optical, /optical-visual-frame/);
-  assert.match(optical, /optical-calibrated/);
-  assert.match(worker, /rowProfile/);
-  assert.match(worker, /periodRows/);
-  assert.match(opticalPage, /optical-signal/);
-  assert.match(opticalPage, /drawSignalGraph/);
-  assert.doesNotMatch(fs.readFileSync(path.join(www, 'app.js'), 'utf8'), /opticalRunning|optical-mode-start/);
+  for (const asset of ['./optical.html', './optical-page.css', './optical-hud.js', './optical-audio.js', './optical-dsp-worker.js', './audio-engine.js']) {
+    assert.ok(cached.has(asset), 'missing HUD precache asset: ' + asset);
+  }
+  assert.match(html, /href="optical\\.html"/);
+  assert.match(opticalHtml, /data-layout="architect"/);
+  assert.match(opticalHtml, /data-layout="radar"/);
+  assert.match(opticalHtml, /data-layout="terrain"/);
+  assert.match(opticalHtml, /id="hudCameraToggle"/);
+  assert.match(opticalHtml, /id="hudInvert"/);
+  assert.match(opticalHtml, /id="hudTolerance"/);
+  assert.match(opticalHtml, /id="hudSensitivity"/);
+  assert.match(opticalHtml, /id="hudAudioSource"/);
+  assert.match(hud, /function drawArchitect/);
+  assert.match(hud, /function drawRadar/);
+  assert.match(hud, /function drawTerrain/);
+  assert.match(hud, /requestAnimationFrame/);
+  assert.match(audio, /autoGainControl:mode==='mic'/);
+  assert.match(audio, /gain\\.gain\\.value=mode==='mic'\\?8:1/);
+  assert.match(audio, /isBluetoothLabel/);
+  assert.match(dsp, /importScripts\\('./audio-engine\\.js'\\)/);
+  assert.match(css, /rgba\\(9,20,31,\\.96\\)/);
+  assert.doesNotMatch(css, /backdrop-filter\\s*:/i);
+  assert.doesNotMatch(opticalHtml, /app\\.js|detector-3d\\.js|optical-camera\\.js/);
+  assert.doesNotMatch(hud, /WebGL|THREE\\.js/);
+  assert.doesNotMatch(fs.readFileSync(path.join(www, 'app.js'), 'utf8'), /hud-audio|hudCameraToggle/);
 });
