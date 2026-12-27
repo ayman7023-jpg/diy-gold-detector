@@ -26,6 +26,9 @@ jobs:
           node --check www/detector-3d.js
           node --check www/app.js
           node --check www/admin.js
+          node --check www/optical-hud.js
+          node --check www/optical-audio.js
+          node --check www/optical-dsp-worker.js
           node --check www/sw.js
           node --check --input-type=module < src/index.js
       - name: Run synthetic DSP tests
