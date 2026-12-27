@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const s={layout:'architect',camera:false,stream:null,raf:0,lastDraw:0,current:null,reference:null,delta:null,confidence:0,invert:false,strength:0,kind:'balanced'};
+const s={layout:'architect',camera:false,stream:null,raf:0,lastDraw:0,current:null,reference:null,delta:null,confidence:0,invert:false,strength:0,kind:'balanced',alertEnabled:false,alertContext:null,lastAlertKind:'balanced'};
 const canvas=$('hudCanvas'),ctx=canvas.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function tol(){return Number($('hudTolerance').value)||0;}
@@ -27,6 +27,7 @@ function analyze(){
  if(a<=t){s.kind='balanced';s.strength=0;}
  else{const signed=s.delta*(s.invert?-1:1);s.kind=signed>0?'precious':'ferrous';s.strength=span()===0?1:clamp(a/span(),0,1);}
  update();
+ if(s.kind!==s.lastAlertKind){s.lastAlertKind=s.kind;if(s.kind!=='balanced')playAlert(s.kind);}
 }
 function setLayout(layout){
  s.layout=layout;document.querySelectorAll('.hud-layout-btn').forEach(b=>{const active=b.dataset.layout===layout;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
@@ -39,6 +40,29 @@ function resize(){
 function color(){return s.kind==='balanced'?'#a9bdc0':s.kind==='precious'?'#35e69a':'#f0c34c';}
 function label(){return s.kind==='balanced'?'لا يوجد معدن':s.kind==='precious'?'معدن ثمين':'معدن حديدي';}
 function glow(c,col){c.shadowColor=col;c.shadowBlur=18;}
+function playAlert(kind){
+ if(!s.alertEnabled||!s.alertContext||s.alertContext.state!=='running'||(kind!=='precious'&&kind!=='ferrous'))return;
+ const ac=s.alertContext,now=ac.currentTime;
+ const tones=kind==='precious'?[{f:740,t:0},{f:988,t:.17}]:[{f:392,t:0},{f:262,t:.17}];
+ tones.forEach(({f,t})=>{const osc=ac.createOscillator(),gain=ac.createGain(),start=now+t,duration=.115;
+  osc.type='sine';osc.frequency.setValueAtTime(f,start);
+  gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.16,start+.012);gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+  osc.connect(gain);gain.connect(ac.destination);osc.start(start);osc.stop(start+duration+.015);
+ });
+}
+async function toggleAlert(){
+ if(s.alertEnabled){s.alertEnabled=false;$('hudAlertToggle').setAttribute('aria-pressed','false');$('hudAlertToggle').textContent='التنبيه الصوتي: متوقف';$('hudAlertToggle').classList.remove('is-alert-on');status('تم إيقاف التنبيه الصوتي.');return;}
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('الصوت غير مدعوم في هذا المتصفح.');
+  if(!s.alertContext)s.alertContext=new AC();
+  if(s.alertContext.state==='suspended')await s.alertContext.resume();
+  if(s.alertContext.state!=='running')throw new Error('تعذر تفعيل الصوت؛ تحقق من إعدادات الصوت في الهاتف.');
+  s.alertEnabled=true;$('hudAlertToggle').setAttribute('aria-pressed','true');$('hudAlertToggle').textContent='التنبيه الصوتي: مفعّل';$('hudAlertToggle').classList.add('is-alert-on');
+  status('التنبيه الصوتي مفعّل: نغمة مميزة للثمين وأخرى للحديدي، ولا يصدر تنبيه داخل السماحية.');
+  if(s.kind!=='balanced')playAlert(s.kind);
+ }catch(e){s.alertEnabled=false;$('hudAlertToggle').setAttribute('aria-pressed','false');$('hudAlertToggle').textContent='التنبيه الصوتي: متوقف';status(e.message||'تعذر تفعيل التنبيه الصوتي.');}
+}
+
 function drawArchitect(c,w,h){
  const mid=w/2,y=h*.59,half=w*.42,scale=Math.max(1,span()),zone=clamp(tol()/scale*half,7,half*.28),reach=s.strength*half*.9;
  c.textAlign='center';c.fillStyle=color();c.font='bold '+Math.max(19,h*.065)+'px system-ui';c.fillText(label(),mid,h*.25);
@@ -89,6 +113,7 @@ function step(id,amount,min,max,precision){const el=$(id);el.value=String(clamp(
 function bind(){
  document.querySelectorAll('.hud-layout-btn').forEach(b=>b.addEventListener('click',()=>setLayout(b.dataset.layout)));
  $('hudCameraToggle').addEventListener('click',toggleCamera);
+ $('hudAlertToggle').addEventListener('click',toggleAlert);
  $('hudSetReference').addEventListener('click',()=>{if(Number.isFinite(s.current)){s.reference=s.current;analyze();status('تم تعيين المرجع عند '+fmt(s.reference,2)+' Hz.');}});
  $('hudInvert').addEventListener('click',()=>{s.invert=!s.invert;$('hudInvert').setAttribute('aria-pressed',String(s.invert));$('hudInvert').textContent='عكس القطبية: '+(s.invert?'مفعّل':'متوقف');analyze();});
  $('hudTolerance').addEventListener('input',()=>{$('hudToleranceValue').textContent=fmt(tol(),1)+' Hz';analyze();});
@@ -99,7 +124,7 @@ function bind(){
  $('hudSensitivity').addEventListener('input',()=>{$('hudSensitivityValue').textContent=fmt(span(),0)+' Hz';analyze();});
  window.addEventListener('hud-audio-analysis',e=>{const a=e.detail||{};if(a.hasSignal&&Number.isFinite(a.frequency)){s.current=a.frequency;s.confidence=a.confidence||0;analyze();$('hudSetReference').disabled=false;}else{$('hudSignalState').textContent='إشارة غير موثوقة';}});
  window.addEventListener('hud-audio-state',e=>{const d=e.detail||{};$('hudRunState').textContent=d.running?'التحليل يعمل':'التحليل متوقف';if(!d.running){s.current=null;s.delta=null;s.strength=0;update();}});
- window.addEventListener('pagehide',()=>{if(s.stream)s.stream.getTracks().forEach(t=>t.stop());cancelAnimationFrame(s.raf);});
+ window.addEventListener('pagehide',()=>{if(s.stream)s.stream.getTracks().forEach(t=>t.stop());if(s.alertContext)s.alertContext.close().catch(()=>{});cancelAnimationFrame(s.raf);});
  $('hudToleranceValue').textContent=fmt(tol(),1)+' Hz';$('hudSensitivityValue').textContent=fmt(span(),0)+' Hz';$('hudToleranceValue').textContent=fmt(tol(),1)+' Hz';setLayout('architect');update();s.raf=requestAnimationFrame(frame);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
