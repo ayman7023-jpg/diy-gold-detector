@@ -93,7 +93,7 @@ test('optical HUD is independent and ships three lightweight layouts with shared
   for (const asset of ['./optical.html', './optical-page.css', './optical-hud.js', './optical-audio.js', './optical-dsp-worker.js', './audio-engine.js']) {
     assert.ok(cached.has(asset), 'missing HUD precache asset: ' + asset);
   }
-  assert.match(html, /href="optical\\.html"/);
+  assert.match(html, /href="optical\.html"/);
   for (const layout of ['architect', 'radar', 'terrain']) assert.ok(opticalHtml.includes('data-layout="' + layout + '"'));
   for (const id of ['hudCameraToggle', 'hudInvert', 'hudTolerance', 'hudSensitivity', 'hudAudioSource']) assert.ok(opticalHtml.includes('id="' + id + '"'));
   assert.ok(hud.includes('function drawArchitect'));
@@ -106,8 +106,8 @@ test('optical HUD is independent and ships three lightweight layouts with shared
   assert.ok(audio.includes('outputMute.gain.value=0'));
   assert.ok(dsp.includes("importScripts('./audio-engine.js')"));
   assert.ok(css.includes('rgba(9,20,31,.96)'));
-  assert.doesNotMatch(css, /backdrop-filter\\s*:/i);
-  assert.doesNotMatch(opticalHtml, /app\\.js|detector-3d\\.js|optical-camera\\.js/);
-  assert.doesNotMatch(hud, /WebGL|THREE\\.js/);
+  assert.doesNotMatch(css, /backdrop-filter\s*:/i);
+  assert.doesNotMatch(opticalHtml, /app\.js|detector-3d\.js|optical-camera\.js/);
+  assert.doesNotMatch(hud, /WebGL|THREE\.js/);
   assert.doesNotMatch(fs.readFileSync(path.join(www, 'app.js'), 'utf8'), /hud-audio|hudCameraToggle/);
 });
