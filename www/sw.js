@@ -11,5 +11,5 @@ self.addEventListener('fetch',(event)=>{
  if(url.pathname.startsWith('/api/')){event.respondWith(fetch(req));return;}
  const isCoreAsset=url.pathname.endsWith('.html')||url.pathname.endsWith('.js')||url.pathname.endsWith('.css')||url.pathname==='/'||url.pathname.endsWith('/www/');
  if(isCoreAsset){event.respondWith(fetch(req).then(res=>{const copy=res.clone();caches.open(CACHE_NAME).then(cache=>cache.put(req,copy)).catch(()=>{});return res;}).catch(()=>caches.match(req)));return;}
- event.respondWith(caches.match(req).then(cached=>{if(cached)return cached;return fetch(req).then(res=>{const copy=res.clone();caches.open(CACHE_NAME).then(cache=>cache.put(req,copy)).catch(()=>{});return res;}));});
+ event.respondWith(caches.match(req).then(cached=>{if(cached)return cached;return fetch(req).then(res=>{const copy=res.clone();caches.open(CACHE_NAME).then(cache=>cache.put(req,copy)).catch(()=>{});return res;});}));
 });
