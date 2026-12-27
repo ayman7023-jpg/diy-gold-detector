@@ -12,3 +12,11 @@
 .hud-readouts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.hud-readouts>div{min-width:0;padding:11px;border:1px solid #203e49;border-radius:9px;background:#07151d}.hud-readouts span,.hud-readouts small{display:block;color:#8ca8b0;font-size:.68rem}.hud-readouts b{display:block;margin:7px 0 2px;font-size:clamp(.95rem,2.3vw,1.35rem);color:#e6f5f2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.hud-readouts small{font-size:.65rem}.hud-footer{text-align:center;padding:10px;color:#78969d;font-size:.76rem}.hud-footer a{color:#62dba7;text-decoration:none}
 @media(max-width:700px){.hud-header{grid-template-columns:1fr auto}.hud-header>div{grid-column:1/-1;grid-row:1}.hud-back{grid-column:1;grid-row:2}.hud-run-state{grid-column:2;grid-row:2}.hud-settings-grid{grid-template-columns:1fr 1fr}.hud-settings-grid>.hud-button{grid-column:1/-1}.hud-band-grid{grid-template-columns:1fr 1fr}.hud-readouts{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:460px){.hud-layout-switch{gap:5px}.hud-layout-btn{padding:9px 7px}.hud-layout-btn span{font-size:.73rem}.hud-layout-btn small{font-size:.61rem}.hud-control-grid{grid-template-columns:1fr;gap:16px}.hud-readouts{grid-template-columns:repeat(2,1fr)}.hud-stage{height:300px}.hud-stage-top span,.hud-stage-bottom span{font-size:.62rem}.hud-actions .hud-button{flex:1 1 44%}.hud-settings-grid,.hud-band-grid{grid-template-columns:1fr}}
+
+/* Field-ready HUD controls and legible semantic indicators */
+.hud-stepper{display:grid;grid-template-columns:58px minmax(0,1fr) 58px;align-items:center;gap:12px}
+.hud-stepper input{width:100%;height:14px;accent-color:var(--hud-green);cursor:pointer}
+.hud-step-btn{height:52px;min-width:58px;border:2px solid #4c817c;border-radius:11px;background:rgba(8,31,35,.98);color:#f3fffb;font-size:2rem;line-height:1;font-weight:900;cursor:pointer;box-shadow:0 0 12px rgba(53,230,154,.13)}
+.hud-step-btn:active{transform:scale(.96);background:#174b3d}
+.hud-range-field small{line-height:1.6}
+@media(max-width:460px){.hud-stepper{grid-template-columns:54px minmax(0,1fr) 54px;gap:8px}.hud-step-btn{height:50px;min-width:54px}}
