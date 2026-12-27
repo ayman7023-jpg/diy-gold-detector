@@ -113,7 +113,7 @@ test('optical HUD is independent and ships three lightweight layouts with shared
   assert.ok(hud.includes('function drawTerrain'));
   assert.ok(hud.includes('requestAnimationFrame'));
   assert.ok(audio.includes("autoGainControl:mode==='mic'"));
-  assert.ok(audio.includes("gain.gain.value=mode==='mic'?8:1"));
+  assert.ok(audio.includes("gain.gain.value=mode==='mic'?15.85:1"));
   assert.ok(audio.includes('isBluetoothLabel'));
   assert.ok(audio.includes('outputMute.gain.value=0'));
   assert.ok(dsp.includes("importScripts('./audio-engine.js')"));
