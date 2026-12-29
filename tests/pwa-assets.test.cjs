@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v24/);
+  assert.match(sw, /diy-gold-detector-raw-v26/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -184,10 +184,10 @@ test('phase display renders a continuously growing metallic 3D form inside a fix
  const hud=fs.readFileSync(path.join(www,'optical-hud.js'),'utf8');
  const phase=hud.slice(hud.indexOf('function drawPhase('),hud.indexOf('function drawPinpoint('));
  assert.match(phase,/pv\.level\+=\(target-pv\.level\)/);
- assert.match(phase,/const radius=box\*\(\.055\+\.69\*ease\)/);
- assert.match(phase,/c\.ellipse\(cx,cy,radius/);
- assert.match(phase,/const meridians=6\+Math\.round\(level\*12\)/);
- assert.match(phase,/project\(xx\*radius,yy\*radius,zz\*radius\)/);
- assert.match(phase,/rgba\(151,207,220,\.58\)/);
+ assert.match(phase,/const radius=box\*\(\.025\+\.70\*ease\)/);
+ assert.match(phase,/const rings=5,sectors=12/);
+ assert.match(phase,/function drawPhaseScene/);
+ assert.match(phase,/function drawPhase\(c,w,h,now\)/);\n assert.match(phase,/now-phaseCacheAt>=50/);\n assert.match(phase,/c\.drawImage\(phaseCache,0,0,w,h\)/);
+ assert.match(phase,/rgba\(151,207,220,\.52\)/);
  assert.match(hud,/function frame\(now\)/);
 });
