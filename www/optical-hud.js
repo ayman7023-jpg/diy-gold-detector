@@ -105,7 +105,7 @@ function drawWaterfall(c,w,h,now){
  c.fillStyle='#d5e8e3';c.font=Math.max(10,h*.023)+'px system-ui';
  c.fillText(s.kind==='balanced'?'قراءة مستقرة ضمن السماحية':'بصمة الهدف · Target Footprint',w/2,h*.90);
 }
-function drawPhase(c,w,h,now){
+function drawPhaseScene(c,w,h,now){
  const cx=w/2,cy=h*.47,box=Math.min(w*.32,h*.335),col=color();
  // The DSP output is untouched. Only the visual model eases toward the shared strength value.
  if(!s.phaseVisual)s.phaseVisual={level:0,last:now};
@@ -146,10 +146,10 @@ function drawPhase(c,w,h,now){
  core.addColorStop(0,'rgba(255,255,245,.94)');core.addColorStop(.16,col);core.addColorStop(.56,'rgba(70,103,106,.9)');core.addColorStop(1,'rgba(10,24,32,.94)');
  c.fillStyle=core;c.beginPath();c.arc(cx,cy,Math.max(1,radius*.78),0,Math.PI*2);c.fill();c.restore();
  // Triangulated faceted shells use fixed vertex counts; opacity and scale, never topology, change with Δf.
- const rings=7,sectors=18;
+ const rings=5,sectors=12;
  for(let shell=0;shell<3;shell++){
   const shellScale=[1,.76,.48][shell],shellFade=shell===0?coreAlpha:shell===1?shellAlpha:detailAlpha;
-  c.save();c.globalAlpha=shellFade*(shell===0 ? .52 : shell===1 ? .72 : .9);c.shadowColor=col;c.shadowBlur=3+level*15;
+  c.save();c.globalAlpha=shellFade*(shell===0 ? .52 : shell===1 ? .72 : .9);c.shadowColor=col;c.shadowBlur=0;
   for(let ri=0;ri<rings;ri++){
    const lat0=.10+ri*(Math.PI-.20)/rings,lat1=.10+(ri+1)*(Math.PI-.20)/rings;
    for(let si=0;si<sectors;si++){
@@ -166,7 +166,7 @@ function drawPhase(c,w,h,now){
   c.restore();
  }
  // Radial ribs and interlocking polygon rings progressively emerge from the same form.
- c.save();c.globalAlpha=shellAlpha;c.strokeStyle=col;c.lineWidth=Math.max(1,w*.0021);c.shadowColor=col;c.shadowBlur=5+level*13;
+ c.save();c.globalAlpha=shellAlpha;c.strokeStyle=col;c.lineWidth=Math.max(1,w*.0021);c.shadowColor=col;c.shadowBlur=0;
  for(let k=0;k<12;k++){
   const lon=k*Math.PI/6+rot*.7;
   c.beginPath();
@@ -180,7 +180,7 @@ function drawPhase(c,w,h,now){
  }
  c.restore();
  // Mechanical crown, braces and radial terminals fade in continuously at higher signal.
- c.save();c.globalAlpha=detailAlpha;c.strokeStyle='rgba(255,245,205,.85)';c.fillStyle=col;c.lineWidth=Math.max(1,w*.0024);c.shadowColor=col;c.shadowBlur=12;
+ c.save();c.globalAlpha=detailAlpha;c.strokeStyle='rgba(255,245,205,.85)';c.fillStyle=col;c.lineWidth=Math.max(1,w*.0024);c.shadowColor=col;c.shadowBlur=0;
  for(let k=0;k<10;k++){
   const a=k*Math.PI/5+rot,inner=radius*.73,outer=radius*(.91+.055*Math.sin(now*.001+k));
   const x1=cx+Math.cos(a)*inner,y1=cy+Math.sin(a)*inner*.68,x2=cx+Math.cos(a)*outer,y2=cy+Math.sin(a)*outer*.68;
@@ -189,7 +189,7 @@ function drawPhase(c,w,h,now){
  const crownR=radius*.19;c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5+rot*.8,x=cx+Math.cos(a)*crownR,y=cy-radius*.78+Math.sin(a)*crownR*.43;if(i===0)c.moveTo(x,y);else c.lineTo(x,y);}c.closePath();c.fillStyle='rgba(241,220,155,.78)';c.fill();c.stroke();
  c.restore();
  // Fine particles form a halo whose count stays fixed while size and opacity evolve smoothly.
- c.save();c.globalAlpha=.12+level*.72;c.fillStyle=col;c.shadowColor=col;c.shadowBlur=5+level*10;
+ c.save();c.globalAlpha=.12+level*.72;c.fillStyle=col;c.shadowColor=col;c.shadowBlur=0;
  for(let i=0;i<28;i++){
   const a=i*2.399963+rot*1.4,rr=radius*(1.08+.12*Math.sin(i*1.7+now*.0007)),x=cx+Math.cos(a)*rr,y=cy+Math.sin(a)*rr*.52;
   c.beginPath();c.arc(x,y,Math.max(.7,w*.0014)*(0.55+level),0,Math.PI*2);c.fill();
@@ -208,6 +208,24 @@ function drawPhase(c,w,h,now){
  c.fillStyle='#d7e8e4';c.font=Math.max(10,h*.022)+'px system-ui';c.fillText('تشكّل المجسم حسب انحراف التردد · '+Math.round(level*100)+'%',cx,h*.92);
  c.restore();
 }
+
+const phaseCache=document.createElement('canvas');
+let phaseCacheAt=0,phaseCacheWidth=0,phaseCacheHeight=0;
+function drawPhase(c,w,h,now){
+ // Expensive geometry is rasterized at 20 FPS, then cheaply blitted at the normal HUD frame rate.
+ // This keeps audio events and touch controls responsive on mid-range phones.
+ if(phaseCache.width!==w||phaseCache.height!==h){
+  phaseCache.width=w;phaseCache.height=h;phaseCacheWidth=w;phaseCacheHeight=h;phaseCacheAt=0;
+ }
+ if(now-phaseCacheAt>=50||!phaseCacheAt){
+  const pc=phaseCache.getContext('2d');
+  pc.clearRect(0,0,w,h);
+  drawPhaseScene(pc,w,h,now);
+  phaseCacheAt=now;
+ }
+ c.drawImage(phaseCache,0,0,w,h);
+}
+
 function drawPinpoint(c,w,h,now){
  const cx=w/2,cy=h*.43,r=Math.min(w*.235,h*.205),locked=s.kind!=='balanced'&&Math.abs(s.slope)<1.5&&s.stability>90;
  c.fillStyle='rgba(10,14,18,.42)';c.fillRect(w*.055,h*.055,w*.89,h*.89);
