@@ -106,26 +106,52 @@ function drawWaterfall(c,w,h,now){
  c.fillText(s.kind==='balanced'?'قراءة مستقرة ضمن السماحية':'بصمة الهدف · Target Footprint',w/2,h*.90);
 }
 function drawPhase(c,w,h,now){
- const cx=w/2,cy=h*.49,r=Math.min(w*.34,h*.31),pts=s.phasePoints;
- c.fillStyle='rgba(10,14,18,.42)';c.fillRect(w*.055,h*.065,w*.89,h*.87);
- c.strokeStyle='rgba(133,176,180,.42)';c.lineWidth=1.2;
- for(let i=1;i<=4;i++){c.beginPath();c.arc(cx,cy,r*i/4,0,Math.PI*2);c.stroke();}
- c.beginPath();c.moveTo(cx-r,cy);c.lineTo(cx+r,cy);c.moveTo(cx,cy-r);c.lineTo(cx,cy+r);c.stroke();
- for(let a=0;a<360;a+=30){const q=a*Math.PI/180;c.beginPath();c.moveTo(cx+Math.cos(q)*r*.94,cy+Math.sin(q)*r*.94);c.lineTo(cx+Math.cos(q)*r,cy+Math.sin(q)*r);c.stroke();}
- c.textAlign='center';c.fillStyle=color();c.font='700 '+Math.max(13,h*.03)+'px system-ui';c.fillText('الاستقرار: '+Math.round(s.stability)+'%',cx,h*.12);
- if(s.kind==='balanced'||pts.length<3){
-  c.fillStyle='rgba(220,245,239,.8)';c.beginPath();c.arc(cx,cy,Math.max(3,w*.006),0,Math.PI*2);c.fill();
-  c.fillStyle='#d6e8e4';c.font='600 '+Math.max(13,h*.031)+'px system-ui';c.fillText('تجمع ساكن في المركز',cx,h*.82);
-  c.fillStyle='#8ea9aa';c.font=Math.max(10,h*.022)+'px system-ui';c.fillText('No Movement / Static Origin',cx,h*.87);
- }else{
-  const coords=pts.map(p=>({x:cx+clamp(p.x,-1,1)*r*.88,y:cy-clamp(p.y,-1,1)*r*.88}));
-  for(let i=1;i<coords.length;i++){const a=coords[i-1],b=coords[i],alpha=.12+.82*(i/(coords.length-1));c.save();c.globalAlpha=alpha;c.strokeStyle=color();c.lineWidth=Math.max(1.5,w*.004);c.lineCap='round';c.shadowColor=color();c.shadowBlur=s.stability>65?10:3;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();c.restore();}
-  if(coords.length>=8){const first=coords[0],last=coords[coords.length-1];c.save();c.globalAlpha=.24;c.strokeStyle=color();c.lineWidth=2;c.setLineDash([4,5]);c.beginPath();c.moveTo(last.x,last.y);c.quadraticCurveTo(cx,cy,first.x,first.y);c.stroke();c.restore();}
-  if(s.stability>55){for(let i=0;i<Math.min(18,coords.length);i++){const p=coords[Math.floor(i*coords.length/Math.min(18,coords.length))];c.save();c.globalAlpha=.16+(i/18)*.45;c.fillStyle=color();c.beginPath();c.arc(p.x+(i%3-1)*5,p.y+((i*7)%9-4),1.2+(i%3)*.6,0,Math.PI*2);c.fill();c.restore();}}
-  c.fillStyle=color();c.font='700 '+Math.max(13,h*.031)+'px system-ui';c.fillText('مسار الطور المقاس · Lissajous',cx,h*.82);
+ const cx=w/2,cy=h*.48,box=Math.min(w*.33,h*.34),col=color();
+ // Visual-only easing: the DSP strength remains untouched; the rendered object follows it continuously.
+ if(!s.phaseVisual)s.phaseVisual={level:0,last:now};
+ const pv=s.phaseVisual,dt=clamp((now-pv.last)/1000,0,.08);pv.last=now;
+ const target=s.kind==='balanced'?0:clamp(s.strength,0,1);
+ pv.level+=(target-pv.level)*(1-Math.exp(-dt*2.1));
+ const level=clamp(pv.level,0,1),ease=level*level*(3-2*level);
+ const project=(x,y,z,scale=1)=>({x:cx+(x-z)*.866*scale,y:cy+(x+z)*.5*scale-y*scale});
+ // Transparent isometric glass cube, fixed while the metallic form grows inside it.
+ const v=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(p=>project(p[0]*box,p[1]*box,p[2]*box));
+ const edges=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+ c.save();c.fillStyle='rgba(9,19,28,.30)';c.fillRect(w*.045,h*.04,w*.91,h*.91);
+ c.beginPath();c.moveTo(v[0].x,v[0].y);[1,2,6,5].forEach(i=>c.lineTo(v[i].x,v[i].y));c.closePath();c.fillStyle='rgba(90,170,190,.035)';c.fill();
+ c.strokeStyle='rgba(151,207,220,.58)';c.lineWidth=Math.max(1.3,w*.0022);
+ edges.forEach(([a,b])=>{c.beginPath();c.moveTo(v[a].x,v[a].y);c.lineTo(v[b].x,v[b].y);c.stroke();});
+ // Subtle floor grid inside the glass volume.
+ c.strokeStyle='rgba(137,190,200,.13)';c.lineWidth=1;
+ for(let i=-2;i<=2;i++){const a=project(-box,box*.78,i*box*.38),b=project(box,box*.78,i*box*.38),d=project(i*box*.38,box*.78,-box),e=project(i*box*.38,box*.78,box);c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.moveTo(d.x,d.y);c.lineTo(e.x,e.y);c.stroke();}
+ // Object size and structural complexity change continuously with the measured excess.
+ const radius=box*(.055+.69*ease),rot=now*.00016;
+ const metallic=level>.015,alpha=clamp(level*2.8,0,1);
+ const sphere=(lat,lon)=>{const yy=Math.cos(lat),rr=Math.sin(lat),xx=rr*Math.cos(lon+rot),zz=rr*Math.sin(lon+rot);return project(xx*radius,yy*radius,zz*radius);};
+ if(metallic){
+  c.save();c.globalAlpha=alpha;c.shadowColor=col;c.shadowBlur=5+level*19;
+  // Inner luminous core and layered metallic latitude bands.
+  const core=c.createRadialGradient(cx-radius*.24,cy-radius*.32,radius*.04,cx,cy,radius);
+  core.addColorStop(0,'rgba(255,255,245,.92)');core.addColorStop(.18,col);core.addColorStop(.62,'rgba(91,116,117,.92)');core.addColorStop(1,'rgba(13,27,34,.98)');
+  c.fillStyle=core;c.beginPath();c.arc(cx,cy,radius*.82,0,Math.PI*2);c.fill();
+  c.strokeStyle=col;c.lineWidth=Math.max(1,w*.0025);c.globalAlpha=alpha*.75;
+  for(let ring=1;ring<=5;ring++){const lat=-Math.PI/2+ring*Math.PI/6;c.beginPath();for(let j=0;j<=64;j++){const p=sphere(lat,j/64*Math.PI*2);if(j===0)c.moveTo(p.x,p.y);else c.lineTo(p.x,p.y);}c.stroke();}
+  // Geometric meridians and faceted panels; their visibility increases smoothly.
+  const meridians=6+Math.round(level*12),bands=3+Math.round(level*5);
+  for(let m=0;m<meridians;m++){const lon=m/meridians*Math.PI*2;c.beginPath();for(let j=0;j<=48;j++){const p=sphere(-Math.PI/2+j/48*Math.PI,lon);if(j===0)c.moveTo(p.x,p.y);else c.lineTo(p.x,p.y);}c.stroke();}
+  c.globalAlpha=alpha*(.22+.65*level);c.lineWidth=Math.max(1,w*.003);
+  for(let b=0;b<bands;b++){const lat0=-Math.PI/2+(b+.5)*Math.PI/bands,lat1=-Math.PI/2+(b+1.5)*Math.PI/bands;for(let m=0;m<meridians;m++){const p1=sphere(lat0,m/meridians*Math.PI*2),p2=sphere(lat0,(m+1)/meridians*Math.PI*2),p3=sphere(lat1,(m+.5)/meridians*Math.PI*2);c.beginPath();c.moveTo(p1.x,p1.y);c.lineTo(p2.x,p2.y);c.lineTo(p3.x,p3.y);c.closePath();c.fillStyle=(b+m)%3===0?'rgba(255,226,145,.30)':(b+m)%3===1?'rgba(196,224,221,.22)':col;c.fill();c.strokeStyle='rgba(235,247,235,.55)';c.stroke();}}
+  // Gold-like polygonal crown and luminous center.
+  const crownR=radius*(.18+.07*level);c.fillStyle='rgba(242,220,151,.92)';c.strokeStyle='rgba(255,250,210,.9)';c.lineWidth=1.5;c.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4+rot,x=cx+Math.cos(a)*crownR,y=cy-radius*.78+Math.sin(a)*crownR*.45;if(i===0)c.moveTo(x,y);else c.lineTo(x,y);}c.closePath();c.fill();c.stroke();
+  c.fillStyle='#fff8d5';c.beginPath();c.arc(cx,cy-radius*.78,Math.max(2,radius*.055),0,Math.PI*2);c.fill();
+  c.restore();
  }
- c.textAlign='start';c.fillStyle='#eaf8f4';c.font='700 '+Math.max(11,h*.025)+'px ui-monospace,monospace';c.fillText('X: Δf '+(s.delta===null?'--':fmt(s.delta,1))+' Hz',w*.09,h*.92);
- c.textAlign='end';c.fillText('Y: dΔf/dt '+fmt(s.velocity,1)+' Hz/s',w*.91,h*.92);
+ // At very low deviation, the first visible form is a delicate cluster of linked particles.
+ if(level<.42){const count=8+Math.round(level*24),spread=box*(.025+.12*level),nodes=[];for(let i=0;i<count;i++){const a=i*2.399963,rr=spread*(.28+.72*((i*7%count)/count)),p=project(Math.cos(a)*rr,Math.sin(a*1.7)*rr,Math.sin(a)*rr);nodes.push(p);}c.save();c.globalAlpha=1-level*.9;c.strokeStyle='rgba(212,230,220,.55)';c.fillStyle=col;for(let i=0;i<nodes.length;i++){for(let j=i+1;j<nodes.length;j++){const dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y;if(dx*dx+dy*dy<spread*spread*.8){c.globalAlpha=.12;c.beginPath();c.moveTo(nodes[i].x,nodes[i].y);c.lineTo(nodes[j].x,nodes[j].y);c.stroke();}}c.globalAlpha=.8;c.beginPath();c.arc(nodes[i].x,nodes[i].y,Math.max(1.5,w*.0025),0,Math.PI*2);c.fill();}c.restore();}
+ // Soft orbit rings and sparks appear progressively at higher signal strength.
+ if(level>.48){c.save();c.globalAlpha=(level-.48)*.75;c.strokeStyle=col;c.lineWidth=1.4;c.shadowColor=col;c.shadowBlur=10;for(let i=0;i<3;i++){c.beginPath();c.ellipse(cx,cy,radius*(1.12+i*.11),radius*(.28+i*.04),i*.7+rot,0,Math.PI*2);c.stroke();}for(let i=0;i<Math.round(level*22);i++){const a=i*2.4+rot*2,rr=radius*(1.15+(i%4)*.12);c.fillStyle=col;c.beginPath();c.arc(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr*.48,1+(i%3)*.45,0,Math.PI*2);c.fill();}c.restore();}
+ c.textAlign='center';c.fillStyle=col;c.font='700 '+Math.max(15,h*.034)+'px system-ui';c.fillText(s.kind==='balanced'?'لا يوجد معدن':s.kind==='precious'?'معدن ثمين':'معدن حديدي',cx,h*.87);
+ c.fillStyle='#d7e8e4';c.font=Math.max(10,h*.022)+'px system-ui';c.fillText('تشكّل المجسم حسب انحراف التردد · '+Math.round(level*100)+'%',cx,h*.92);
 }
 function drawPinpoint(c,w,h,now){
  const cx=w/2,cy=h*.43,r=Math.min(w*.235,h*.205),locked=s.kind!=='balanced'&&Math.abs(s.slope)<1.5&&s.stability>90;
