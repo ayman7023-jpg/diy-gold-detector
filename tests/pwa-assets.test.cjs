@@ -178,3 +178,16 @@ test('optical systems 04-06 use transparent history traces, phase tail, and sepa
  assert.match(pinpoint,/gy=h\*\.85/);
  assert.match(hud,/requestAnimationFrame\(frame\)/);
 });
+
+
+test('phase display renders a continuously growing metallic 3D form inside a fixed transparent cube', () => {
+ const hud=fs.readFileSync(path.join(www,'optical-hud.js'),'utf8');
+ const phase=hud.slice(hud.indexOf('function drawPhase('),hud.indexOf('function drawPinpoint('));
+ assert.match(phase,/pv\.level\+=\(target-pv\.level\)/);
+ assert.match(phase,/const radius=box\*\(\.055\+\.69\*ease\)/);
+ assert.match(phase,/c\.ellipse\(cx,cy,radius/);
+ assert.match(phase,/const meridians=6\+Math\.round\(level\*12\)/);
+ assert.match(phase,/project\(xx\*radius,yy\*radius,zz\*radius\)/);
+ assert.match(phase,/rgba\(151,207,220,\.58\)/);
+ assert.match(hud,/function frame\(now\)/);
+});
