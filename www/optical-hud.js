@@ -106,52 +106,107 @@ function drawWaterfall(c,w,h,now){
  c.fillText(s.kind==='balanced'?'قراءة مستقرة ضمن السماحية':'بصمة الهدف · Target Footprint',w/2,h*.90);
 }
 function drawPhase(c,w,h,now){
- const cx=w/2,cy=h*.48,box=Math.min(w*.33,h*.34),col=color();
- // Visual-only easing: the DSP strength remains untouched; the rendered object follows it continuously.
+ const cx=w/2,cy=h*.47,box=Math.min(w*.32,h*.335),col=color();
+ // The DSP output is untouched. Only the visual model eases toward the shared strength value.
  if(!s.phaseVisual)s.phaseVisual={level:0,last:now};
  const pv=s.phaseVisual,dt=clamp((now-pv.last)/1000,0,.08);pv.last=now;
  const target=s.kind==='balanced'?0:clamp(s.strength,0,1);
- pv.level+=(target-pv.level)*(1-Math.exp(-dt*2.1));
+ pv.level+=(target-pv.level)*(1-Math.exp(-dt*1.65));
  const level=clamp(pv.level,0,1),ease=level*level*(3-2*level);
- const project=(x,y,z,scale=1)=>({x:cx+(x-z)*.866*scale,y:cy+(x+z)*.5*scale-y*scale});
- // Transparent isometric glass cube, fixed while the metallic form grows inside it.
- const v=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(p=>project(p[0]*box,p[1]*box,p[2]*box));
+ const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t);};
+ const rot=now*.00013,tilt=-.22+Math.sin(now*.00009)*.035;
+ const project=(x,y,z,scale=1)=>{
+  const xx=x*Math.cos(rot)-z*Math.sin(rot),zz=x*Math.sin(rot)+z*Math.cos(rot);
+  const yy=y*Math.cos(tilt)-zz*Math.sin(tilt),depth=y*Math.sin(tilt)+zz*Math.cos(tilt);
+  const perspective=1/(1+depth/(box*8));
+  return {x:cx+xx*.866*scale*perspective,y:cy+(yy*.72+depth*.22)*scale*perspective};
+ };
+ // Fixed transparent enclosure: its geometry never changes with signal strength.
+ const raw=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+ const v=raw.map(p=>project(p[0]*box,p[1]*box,p[2]*box));
  const edges=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
- c.save();c.fillStyle='rgba(9,19,28,.30)';c.fillRect(w*.045,h*.04,w*.91,h*.91);
- c.beginPath();c.moveTo(v[0].x,v[0].y);[1,2,6,5].forEach(i=>c.lineTo(v[i].x,v[i].y));c.closePath();c.fillStyle='rgba(90,170,190,.035)';c.fill();
- c.strokeStyle='rgba(151,207,220,.58)';c.lineWidth=Math.max(1.3,w*.0022);
+ c.save();
+ c.fillStyle='rgba(9,19,28,.22)';c.fillRect(w*.045,h*.04,w*.91,h*.91);
+ c.beginPath();c.moveTo(v[0].x,v[0].y);[1,2,6,5].forEach(i=>c.lineTo(v[i].x,v[i].y));c.closePath();c.fillStyle='rgba(90,170,190,.025)';c.fill();
+ c.strokeStyle='rgba(151,207,220,.52)';c.lineWidth=Math.max(1.3,w*.0022);
  edges.forEach(([a,b])=>{c.beginPath();c.moveTo(v[a].x,v[a].y);c.lineTo(v[b].x,v[b].y);c.stroke();});
- // Subtle floor grid inside the glass volume.
- c.strokeStyle='rgba(137,190,200,.13)';c.lineWidth=1;
+ // Subtle construction grid on the cube floor.
+ c.strokeStyle='rgba(137,190,200,.11)';c.lineWidth=1;
  for(let i=-2;i<=2;i++){const a=project(-box,box*.78,i*box*.38),b=project(box,box*.78,i*box*.38),d=project(i*box*.38,box*.78,-box),e=project(i*box*.38,box*.78,box);c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.moveTo(d.x,d.y);c.lineTo(e.x,e.y);c.stroke();}
- // Object size and structural complexity change continuously with the measured excess.
- const radius=box*(.055+.69*ease),rot=now*.00016;
- const metallic=level>.015,alpha=clamp(level*2.8,0,1);
- const sphere=(lat,lon)=>{const yy=Math.cos(lat),rr=Math.sin(lat),xx=rr*Math.cos(lon+rot),zz=rr*Math.sin(lon+rot);return project(xx*radius,yy*radius,zz*radius);};
- if(metallic){
-  c.save();c.globalAlpha=alpha;c.shadowColor=col;c.shadowBlur=5+level*19;
-  // Inner luminous core and layered metallic latitude bands.
-  const core=c.createRadialGradient(cx-radius*.24,cy-radius*.32,radius*.04,cx,cy,radius);
-  core.addColorStop(0,'rgba(255,255,245,.92)');core.addColorStop(.18,col);core.addColorStop(.62,'rgba(91,116,117,.92)');core.addColorStop(1,'rgba(13,27,34,.98)');
-  c.fillStyle=core;c.beginPath();c.arc(cx,cy,radius*.82,0,Math.PI*2);c.fill();
-  c.strokeStyle=col;c.lineWidth=Math.max(1,w*.0025);c.globalAlpha=alpha*.75;
-  for(let ring=1;ring<=5;ring++){const lat=-Math.PI/2+ring*Math.PI/6;c.beginPath();for(let j=0;j<=64;j++){const p=sphere(lat,j/64*Math.PI*2);if(j===0)c.moveTo(p.x,p.y);else c.lineTo(p.x,p.y);}c.stroke();}
-  // Geometric meridians and faceted panels; their visibility increases smoothly.
-  const meridians=6+Math.round(level*12),bands=3+Math.round(level*5);
-  for(let m=0;m<meridians;m++){const lon=m/meridians*Math.PI*2;c.beginPath();for(let j=0;j<=48;j++){const p=sphere(-Math.PI/2+j/48*Math.PI,lon);if(j===0)c.moveTo(p.x,p.y);else c.lineTo(p.x,p.y);}c.stroke();}
-  c.globalAlpha=alpha*(.22+.65*level);c.lineWidth=Math.max(1,w*.003);
-  for(let b=0;b<bands;b++){const lat0=-Math.PI/2+(b+.5)*Math.PI/bands,lat1=-Math.PI/2+(b+1.5)*Math.PI/bands;for(let m=0;m<meridians;m++){const p1=sphere(lat0,m/meridians*Math.PI*2),p2=sphere(lat0,(m+1)/meridians*Math.PI*2),p3=sphere(lat1,(m+.5)/meridians*Math.PI*2);c.beginPath();c.moveTo(p1.x,p1.y);c.lineTo(p2.x,p2.y);c.lineTo(p3.x,p3.y);c.closePath();c.fillStyle=(b+m)%3===0?'rgba(255,226,145,.30)':(b+m)%3===1?'rgba(196,224,221,.22)':col;c.fill();c.strokeStyle='rgba(235,247,235,.55)';c.stroke();}}
-  // Gold-like polygonal crown and luminous center.
-  const crownR=radius*(.18+.07*level);c.fillStyle='rgba(242,220,151,.92)';c.strokeStyle='rgba(255,250,210,.9)';c.lineWidth=1.5;c.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4+rot,x=cx+Math.cos(a)*crownR,y=cy-radius*.78+Math.sin(a)*crownR*.45;if(i===0)c.moveTo(x,y);else c.lineTo(x,y);}c.closePath();c.fill();c.stroke();
-  c.fillStyle='#fff8d5';c.beginPath();c.arc(cx,cy-radius*.78,Math.max(2,radius*.055),0,Math.PI*2);c.fill();
+ // Continuous formation: one fixed multi-shell topology grows, unfolds and gains detail smoothly.
+ const radius=box*(.025+.70*ease),coreAlpha=smooth(.005,.16,level),shellAlpha=smooth(.10,.55,level),detailAlpha=smooth(.34,.88,level);
+ const formPoint=(lat,lon,shell=1)=>{
+  const wave=1+.105*Math.cos(5*lon+rot*1.7)*Math.sin(lat*3)+.055*Math.cos(3*lon-rot)*Math.cos(lat*5);
+  const r=radius*shell*wave;
+  const x=r*Math.sin(lat)*Math.cos(lon),y=r*Math.cos(lat),z=r*Math.sin(lat)*Math.sin(lon);
+  return project(x,y,z);
+ };
+ c.save();c.globalAlpha=coreAlpha;c.shadowColor=col;c.shadowBlur=4+level*20;
+ const core=c.createRadialGradient(cx-radius*.22,cy-radius*.30,Math.max(1,radius*.025),cx,cy,radius*.92);
+ core.addColorStop(0,'rgba(255,255,245,.94)');core.addColorStop(.16,col);core.addColorStop(.56,'rgba(70,103,106,.9)');core.addColorStop(1,'rgba(10,24,32,.94)');
+ c.fillStyle=core;c.beginPath();c.arc(cx,cy,Math.max(1,radius*.78),0,Math.PI*2);c.fill();c.restore();
+ // Triangulated faceted shells use fixed vertex counts; opacity and scale, never topology, change with Δf.
+ const rings=7,sectors=18;
+ for(let shell=0;shell<3;shell++){
+  const shellScale=[1,.76,.48][shell],shellFade=shell===0?coreAlpha:shell===1?shellAlpha:detailAlpha;
+  c.save();c.globalAlpha=shellFade*(shell===0?.52:shell===1?.72:.9);c.shadowColor=col;c.shadowBlur=3+level*15;
+  for(let ri=0;ri<rings;ri++){
+   const lat0=.10+ri*(Math.PI-.20)/rings,lat1=.10+(ri+1)*(Math.PI-.20)/rings;
+   for(let si=0;si<sectors;si++){
+    const lon0=si*Math.PI*2/sectors+shell*.09,lon1=(si+1)*Math.PI*2/sectors+shell*.09;
+    const p1=formPoint(lat0,lon0,shellScale),p2=formPoint(lat0,lon1,shellScale),p3=formPoint(lat1,lon1,shellScale),p4=formPoint(lat1,lon0,shellScale);
+    const shade=(ri*7+si*3+shell*5)%9;
+    c.beginPath();c.moveTo(p1.x,p1.y);c.lineTo(p2.x,p2.y);c.lineTo(p3.x,p3.y);c.closePath();
+    c.fillStyle=shade<3?'rgba(255,239,185,.30)':shade<6?col:'rgba(154,190,190,.23)';c.fill();
+    c.strokeStyle='rgba(226,246,239,'+(.22+detailAlpha*.42)+')';c.lineWidth=Math.max(.7,w*.0012);c.stroke();
+    c.beginPath();c.moveTo(p1.x,p1.y);c.lineTo(p3.x,p3.y);c.lineTo(p4.x,p4.y);c.closePath();
+    c.fillStyle=shade<4?'rgba(182,213,205,.19)':col;c.fill();c.stroke();
+   }
+  }
   c.restore();
  }
- // At very low deviation, the first visible form is a delicate cluster of linked particles.
- if(level<.42){const count=8+Math.round(level*24),spread=box*(.025+.12*level),nodes=[];for(let i=0;i<count;i++){const a=i*2.399963,rr=spread*(.28+.72*((i*7%count)/count)),p=project(Math.cos(a)*rr,Math.sin(a*1.7)*rr,Math.sin(a)*rr);nodes.push(p);}c.save();c.globalAlpha=1-level*.9;c.strokeStyle='rgba(212,230,220,.55)';c.fillStyle=col;for(let i=0;i<nodes.length;i++){for(let j=i+1;j<nodes.length;j++){const dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y;if(dx*dx+dy*dy<spread*spread*.8){c.globalAlpha=.12;c.beginPath();c.moveTo(nodes[i].x,nodes[i].y);c.lineTo(nodes[j].x,nodes[j].y);c.stroke();}}c.globalAlpha=.8;c.beginPath();c.arc(nodes[i].x,nodes[i].y,Math.max(1.5,w*.0025),0,Math.PI*2);c.fill();}c.restore();}
- // Soft orbit rings and sparks appear progressively at higher signal strength.
- if(level>.48){c.save();c.globalAlpha=(level-.48)*.75;c.strokeStyle=col;c.lineWidth=1.4;c.shadowColor=col;c.shadowBlur=10;for(let i=0;i<3;i++){c.beginPath();c.ellipse(cx,cy,radius*(1.12+i*.11),radius*(.28+i*.04),i*.7+rot,0,Math.PI*2);c.stroke();}for(let i=0;i<Math.round(level*22);i++){const a=i*2.4+rot*2,rr=radius*(1.15+(i%4)*.12);c.fillStyle=col;c.beginPath();c.arc(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr*.48,1+(i%3)*.45,0,Math.PI*2);c.fill();}c.restore();}
+ // Radial ribs and interlocking polygon rings progressively emerge from the same form.
+ c.save();c.globalAlpha=shellAlpha;c.strokeStyle=col;c.lineWidth=Math.max(1,w*.0021);c.shadowColor=col;c.shadowBlur=5+level*13;
+ for(let k=0;k<12;k++){
+  const lon=k*Math.PI/6+rot*.7;
+  c.beginPath();
+  for(let j=0;j<=28;j++){const p=formPoint(.12+j*(Math.PI-.24)/28,lon,.91);if(j===0)c.moveTo(p.x,p.y);else c.lineTo(p.x,p.y);}
+  c.stroke();
+ }
+ for(let band=1;band<=4;band++){
+  const lat=.28+band*.49;c.beginPath();
+  for(let j=0;j<=96;j++){const p=formPoint(lat,j/96*Math.PI*2,.99);if(j===0)c.moveTo(p.x,p.y);else c.lineTo(p.x,p.y);}
+  c.stroke();
+ }
+ c.restore();
+ // Mechanical crown, braces and radial terminals fade in continuously at higher signal.
+ c.save();c.globalAlpha=detailAlpha;c.strokeStyle='rgba(255,245,205,.85)';c.fillStyle=col;c.lineWidth=Math.max(1,w*.0024);c.shadowColor=col;c.shadowBlur=12;
+ for(let k=0;k<10;k++){
+  const a=k*Math.PI/5+rot,inner=radius*.73,outer=radius*(.91+.055*Math.sin(now*.001+k));
+  const x1=cx+Math.cos(a)*inner,y1=cy+Math.sin(a)*inner*.68,x2=cx+Math.cos(a)*outer,y2=cy+Math.sin(a)*outer*.68;
+  c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.beginPath();c.arc(x2,y2,Math.max(1.5,w*.0028),0,Math.PI*2);c.fill();
+ }
+ const crownR=radius*.19;c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5+rot*.8,x=cx+Math.cos(a)*crownR,y=cy-radius*.78+Math.sin(a)*crownR*.43;if(i===0)c.moveTo(x,y);else c.lineTo(x,y);}c.closePath();c.fillStyle='rgba(241,220,155,.78)';c.fill();c.stroke();
+ c.restore();
+ // Fine particles form a halo whose count stays fixed while size and opacity evolve smoothly.
+ c.save();c.globalAlpha=.12+level*.72;c.fillStyle=col;c.shadowColor=col;c.shadowBlur=5+level*10;
+ for(let i=0;i<28;i++){
+  const a=i*2.399963+rot*1.4,rr=radius*(1.08+.12*Math.sin(i*1.7+now*.0007)),x=cx+Math.cos(a)*rr,y=cy+Math.sin(a)*rr*.52;
+  c.beginPath();c.arc(x,y,Math.max(.7,w*.0014)*(0.55+level),0,Math.PI*2);c.fill();
+ }
+ c.restore();
+ // The very first stage remains a visible nucleus of linked particles, smoothly absorbed by the full mesh.
+ const seedAlpha=1-smooth(.06,.34,level),seedSpread=box*(.018+.11*ease);
+ c.save();c.globalAlpha=seedAlpha;c.strokeStyle='rgba(220,239,230,.58)';c.fillStyle=col;
+ for(let i=0;i<16;i++){
+  const a=i*2.399963+rot,rr=seedSpread*(.28+.72*((i*7%16)/16)),x=cx+Math.cos(a)*rr,y=cy+Math.sin(a*1.7)*rr*.72;
+  if(i){const pa=(i-1)*2.399963+rot,pr=seedSpread*(.28+.72*(((i-1)*7%16)/16));c.beginPath();c.moveTo(cx+Math.cos(pa)*pr,cy+Math.sin(pa*1.7)*pr*.72);c.lineTo(x,y);c.stroke();}
+  c.beginPath();c.arc(x,y,Math.max(1.2,w*.0022),0,Math.PI*2);c.fill();
+ }
+ c.restore();
  c.textAlign='center';c.fillStyle=col;c.font='700 '+Math.max(15,h*.034)+'px system-ui';c.fillText(s.kind==='balanced'?'لا يوجد معدن':s.kind==='precious'?'معدن ثمين':'معدن حديدي',cx,h*.87);
  c.fillStyle='#d7e8e4';c.font=Math.max(10,h*.022)+'px system-ui';c.fillText('تشكّل المجسم حسب انحراف التردد · '+Math.round(level*100)+'%',cx,h*.92);
+ c.restore();
 }
 function drawPinpoint(c,w,h,now){
  const cx=w/2,cy=h*.43,r=Math.min(w*.235,h*.205),locked=s.kind!=='balanced'&&Math.abs(s.slope)<1.5&&s.stability>90;
