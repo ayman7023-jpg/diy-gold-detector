@@ -149,7 +149,7 @@ function drawPhase(c,w,h,now){
  const rings=7,sectors=18;
  for(let shell=0;shell<3;shell++){
   const shellScale=[1,.76,.48][shell],shellFade=shell===0?coreAlpha:shell===1?shellAlpha:detailAlpha;
-  c.save();c.globalAlpha=shellFade*(shell===0?.52:shell===1?.72:.9);c.shadowColor=col;c.shadowBlur=3+level*15;
+  c.save();c.globalAlpha=shellFade*(shell===0 ? .52 : shell===1 ? .72 : .9);c.shadowColor=col;c.shadowBlur=3+level*15;
   for(let ri=0;ri<rings;ri++){
    const lat0=.10+ri*(Math.PI-.20)/rings,lat1=.10+(ri+1)*(Math.PI-.20)/rings;
    for(let si=0;si<sectors;si++){
