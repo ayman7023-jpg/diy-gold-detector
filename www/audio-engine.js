@@ -640,12 +640,20 @@ class AudioFrequencyEngine {
       });
     }
 
+    // With a custom band enabled, identify the strongest real spectral
+    // component across the usable spectrum first. The configured band is an
+    // acceptance gate, not a filter that manufactures an in-band candidate
+    // from background noise when the actual dominant tone is outside it.
+    // Keep the historical search path byte-for-byte equivalent when disabled.
+    const scanMinBin = this.bandConfig.enabled ? 1 : minBin;
+    const scanMaxBin = this.bandConfig.enabled ? (N >> 1) - 1 : maxBin;
+
     let peakBin = -1;
     let peakMag = 0;
     let magnitudeSum = 0;
     let binCount = 0;
 
-    for (let k = minBin; k <= maxBin; k++) {
+    for (let k = scanMinBin; k <= scanMaxBin; k++) {
       const mag = Math.hypot(this.fftReal[k], this.fftImag[k]);
       this.spectrum[k] = mag;
       magnitudeSum += mag;
@@ -668,7 +676,7 @@ class AudioFrequencyEngine {
     // Multiple peaks are normal in speech, music and other complex sounds; they
     // are not grounds for rejecting the entire frame.
     let secondPeak = 0;
-    for (let k = minBin + 1; k < maxBin; k++) {
+    for (let k = scanMinBin + 1; k < scanMaxBin; k++) {
       if (Math.abs(k - peakBin) <= 2) continue;
       const value = this.spectrum[k];
       if (value >= this.spectrum[k - 1] && value >= this.spectrum[k + 1]) {
@@ -682,7 +690,7 @@ class AudioFrequencyEngine {
 
     let correction = 0;
     // Interpolate only when the peak has neighbours inside the selected band.
-    if (peakBin > minBin && peakBin < maxBin) {
+    if (peakBin > scanMinBin && peakBin < scanMaxBin) {
       const left = Math.log(this.spectrum[peakBin - 1] + 1e-12);
       const center = Math.log(this.spectrum[peakBin] + 1e-12);
       const right = Math.log(this.spectrum[peakBin + 1] + 1e-12);
