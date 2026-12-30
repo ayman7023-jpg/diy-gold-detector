@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v26/);
+  assert.match(sw, /diy-gold-detector-raw-v27/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -139,7 +139,7 @@ test('three additional optical systems are selectable and use shared tolerance/s
   assert.match(hud, /s\.stability=clamp/);
   assert.match(hud, /s\.peakHold/);
   assert.match(hud, /Math\.abs\(s\.slope\)<1\.5/);
-  assert.match(opticalHtml, /min="10" max="200"/);
+  assert.match(opticalHtml, /min="0" max="200"/);
   assert.match(css, /\.hud-layout-btn\.new-system/);
   assert.match(swSource, /diy-gold-detector-raw-v24/);
 });
@@ -187,7 +187,9 @@ test('phase display renders a continuously growing metallic 3D form inside a fix
  assert.match(phase,/const radius=box\*\(\.025\+\.70\*ease\)/);
  assert.match(phase,/const rings=5,sectors=12/);
  assert.match(phase,/function drawPhaseScene/);
- assert.match(phase,/function drawPhase\(c,w,h,now\)/);\n assert.match(phase,/now-phaseCacheAt>=50/);\n assert.match(phase,/c\.drawImage\(phaseCache,0,0,w,h\)/);
+ assert.match(phase,/function drawPhase\\(c,w,h,now\\)/);
+ assert.match(phase,/now-phaseCacheAt>=50/);
+ assert.match(phase,/c\\.drawImage\\(phaseCache,0,0,w,h\\)/);
  assert.match(phase,/rgba\(151,207,220,\.52\)/);
  assert.match(hud,/function frame\(now\)/);
 });
