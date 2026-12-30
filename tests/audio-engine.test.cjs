@@ -155,6 +155,37 @@ test('supports sub-1 Hz analysis with a longer adaptive window', () => {
   }
 });
 
+
+test('custom band rejects a dominant tone below the selected range instead of selecting noise inside it', () => {
+  const engine = makeEngine(16000, 21000);
+  const result = engine.analyzeSamples(makeTone(engine, 500));
+
+  assert.equal(result.hasSignal, false, JSON.stringify(result));
+  assert.equal(result.reason, 'frequency_out_of_band');
+  assert.ok(result.frequency < 16000);
+});
+
+test('custom band accepts a real dominant tone inside the selected range', () => {
+  const engine = makeEngine(16000, 21000);
+  const result = engine.analyzeSamples(makeTone(engine, 18000));
+
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(result.frequency >= 16000 && result.frequency <= 21000);
+  assert.ok(Math.abs(result.frequency - 18000) < 2);
+});
+
+test('custom band does not accept a weak in-band component when a stronger real tone is outside it', () => {
+  const engine = makeEngine(16000, 21000);
+  const result = engine.analyzeSamples(makeTone(engine, 500, {
+    amplitude: 0.8,
+    secondTone: { frequency: 18000, amplitude: 0.15 }
+  }));
+
+  assert.equal(result.hasSignal, false, JSON.stringify(result));
+  assert.equal(result.reason, 'frequency_out_of_band');
+  assert.ok(result.frequency < 16000);
+});
+
 test('clears the tracked frequency after repeated invalid windows', () => {
   const engine = makeEngine(300, 800);
   const valid = engine.analyzeSamples(makeTone(engine, 500));
