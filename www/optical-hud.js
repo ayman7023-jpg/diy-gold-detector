@@ -6,7 +6,7 @@ const waterfallBuffer=document.createElement('canvas');const waterfallCtx=waterf
 const canvas=$('hudCanvas'),ctx=canvas.getContext('2d');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function tol(){return Number($('hudTolerance').value)||0;}
-function span(){return clamp(Number($('hudSensitivity').value)||50,10,200);}
+function span(){const value=Number($('hudSensitivity').value);return clamp(Number.isFinite(value)?value:50,0,200);}
 function fmt(v,n=2){return Number.isFinite(v)?v.toFixed(n):'--';}
 function status(t){$('hudStatus').textContent=t;}
 function update(){
@@ -28,12 +28,12 @@ function analyze(){
  const now=performance.now(),dt=s.lastMetricAt?Math.max(.001,(now-s.lastMetricAt)/1000):0;
  if(dt&&s.lastMetricDelta!==null){const instant=(s.delta-s.lastMetricDelta)/dt;s.velocity=s.velocity*.58+instant*.42;}else{s.velocity=0;}
  s.lastMetricAt=now;s.lastMetricDelta=s.delta;s.slope=s.velocity;
- const signed=s.delta*(s.invert?-1:1),excess=Math.max(0,a-t);s.deltaNorm=clamp((Math.abs(signed)-t)/Math.max(10,span()),-1,1)*(signed<0?-1:1);
+ const signed=s.delta*(s.invert?-1:1),excess=Math.max(0,a-t);const sensitivity=span(),sensitivityDenominator=Math.max(1,sensitivity);s.deltaNorm=sensitivity===0?(excess>0?(signed<0?-1:1):0):clamp((Math.abs(signed)-t)/sensitivityDenominator,-1,1)*(signed<0?-1:1);
  if(a<=t){s.kind='balanced';s.strength=0;}
- else{ s.kind=signed>0?'precious':'ferrous';s.strength=clamp(excess/Math.max(10,span()),0,1); }
+ else{ s.kind=signed>0?'precious':'ferrous';s.strength=sensitivity===0?(excess>0?1:0):clamp(excess/sensitivityDenominator,0,1); }
  s.stability=clamp(100-Math.abs(s.velocity)*1.8,0,100);
  if(a>s.peakHold||now-s.peakAt>1500){s.peakHold=a;s.peakAt=now;}else if(now-s.peakAt>0){s.peakHold=Math.max(a,s.peakHold-Math.max(.05,s.peakHold*.012));}
- s.phasePoints.push({x:s.deltaNorm,y:clamp(s.velocity/Math.max(10,span()),-1,1),at:now});if(s.phasePoints.length>30)s.phasePoints.shift();
+ s.phasePoints.push({x:s.deltaNorm,y:clamp(s.velocity/Math.max(1,span()),-1,1),at:now});if(s.phasePoints.length>30)s.phasePoints.shift();
  s.history.push({at:now,value:s.deltaNorm,kind:s.kind});while(s.history.length&&now-s.history[0].at>8000)s.history.shift();
  update();
  if(s.kind!==s.lastAlertKind){s.lastAlertKind=s.kind;if(s.kind!=='balanced')playAlert(s.kind);}
@@ -303,8 +303,8 @@ function bind(){
  $('hudTolerance').addEventListener('input',()=>{$('hudToleranceValue').textContent=fmt(tol(),1)+' Hz';analyze();});
  $('hudToleranceMinus').addEventListener('click',()=>step('hudTolerance',-.1,0,100,1));
  $('hudTolerancePlus').addEventListener('click',()=>step('hudTolerance',.1,0,100,1));
- $('hudSensitivityMinus').addEventListener('click',()=>step('hudSensitivity',-5,10,200,0));
- $('hudSensitivityPlus').addEventListener('click',()=>step('hudSensitivity',5,10,200,0));
+ $('hudSensitivityMinus').addEventListener('click',()=>step('hudSensitivity',-5,0,200,0));
+ $('hudSensitivityPlus').addEventListener('click',()=>step('hudSensitivity',5,0,200,0));
  $('hudSensitivity').addEventListener('input',()=>{$('hudSensitivityValue').textContent=fmt(span(),0)+' Hz';analyze();});
  window.addEventListener('hud-audio-analysis',e=>{const a=e.detail||{};if(a.hasSignal&&Number.isFinite(a.frequency)){s.current=a.frequency;s.confidence=a.confidence||0;analyze();$('hudSetReference').disabled=false;}else{s.current=null;s.delta=null;s.kind='balanced';s.strength=0;s.velocity=0;s.stability=0;s.deltaNorm=0;s.lastMetricAt=0;s.lastMetricDelta=null;s.lastAlertKind='balanced';$('hudSignalState').textContent='إشارة غير موثوقة';update();}});
  window.addEventListener('hud-audio-state',e=>{const d=e.detail||{};$('hudRunState').textContent=d.running?'التحليل يعمل':'التحليل متوقف';if(!d.running){s.current=null;s.delta=null;s.kind='balanced';s.strength=0;s.velocity=0;s.stability=0;s.deltaNorm=0;s.lastMetricAt=0;s.lastMetricDelta=null;s.lastAlertKind='balanced';s.phasePoints=[];s.history=[];update();}});
