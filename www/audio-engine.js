@@ -595,6 +595,30 @@ class AudioFrequencyEngine {
     };
   }
 
+  _periodicityAtFrequency(samples, offset, frequency) {
+    const N = this.windowSize;
+    const lag = this.sampleRate / frequency;
+    if (!Number.isFinite(lag) || lag < 1.5 || lag >= N / 2) return 0;
+    const wholeLag = Math.floor(lag);
+    const fraction = lag - wholeLag;
+    let cross = 0;
+    let energyA = 0;
+    let energyB = 0;
+    // Fractional-delay autocorrelation avoids quantizing high-frequency periods
+    // to an integer number of samples.
+    for (let i = 0; i < N - wholeLag - 1; i++) {
+      const a = samples[offset + i];
+      const b0 = samples[offset + i + wholeLag];
+      const b1 = samples[offset + i + wholeLag + 1];
+      const b = b0 + (b1 - b0) * fraction;
+      cross += a * b;
+      energyA += a * a;
+      energyB += b * b;
+    }
+    if (energyA <= 1e-20 || energyB <= 1e-20) return 0;
+    return Math.max(0, Math.min(1, cross / Math.sqrt(energyA * energyB)));
+  }
+
   analyzeSamples(samples) {
     const N = this.windowSize;
     if (!samples || samples.length < N) {
@@ -640,41 +664,65 @@ class AudioFrequencyEngine {
       });
     }
 
-    // With a custom band enabled, identify the strongest real spectral
-    // component across the usable spectrum first. The configured band is an
-    // acceptance gate, not a filter that manufactures an in-band candidate
-    // from background noise when the actual dominant tone is outside it.
-    // Keep the historical search path byte-for-byte equivalent when disabled.
-    const scanMinBin = this.bandConfig.enabled ? 1 : minBin;
-    const scanMaxBin = this.bandConfig.enabled ? (N >> 1) - 1 : maxBin;
-
-    let peakBin = -1;
-    let peakMag = 0;
+    // Find strong spectral candidates only inside the accepted frequency range,
+    // then rank them by periodicity as well as spectral magnitude. This prevents
+    // broadband noise (or an out-of-band component) from masking a real tone.
+    const scanMinBin = minBin;
+    const scanMaxBin = maxBin;
+    const candidates = [];
     let magnitudeSum = 0;
     let binCount = 0;
-
     for (let k = scanMinBin; k <= scanMaxBin; k++) {
       const mag = Math.hypot(this.fftReal[k], this.fftImag[k]);
       this.spectrum[k] = mag;
       magnitudeSum += mag;
       binCount++;
-      if (mag > peakMag) {
-        peakMag = mag;
-        peakBin = k;
+      if (k > scanMinBin && k < scanMaxBin &&
+          mag >= this.spectrum[k - 1] &&
+          mag >= Math.hypot(this.fftReal[k + 1], this.fftImag[k + 1])) {
+        candidates.push({ bin: k, magnitude: mag });
+      }
+    }
+    if (!candidates.length) {
+      return this._invalidResult('no_periodic_candidate', { rms });
+    }
+
+    candidates.sort((a, b) => b.magnitude - a.magnitude);
+    const meanMagnitude = magnitudeSum / Math.max(1, binCount);
+    const candidateLimit = Math.min(32, candidates.length);
+    let best = null;
+    for (let i = 0; i < candidateLimit; i++) {
+      const candidate = candidates[i];
+      let correction = 0;
+      const left = Math.log(this.spectrum[candidate.bin - 1] + 1e-12);
+      const center = Math.log(this.spectrum[candidate.bin] + 1e-12);
+      const right = Math.log(this.spectrum[candidate.bin + 1] + 1e-12);
+      const denominator = left - (2 * center) + right;
+      if (Math.abs(denominator) > 1e-12) {
+        correction = Math.max(-0.5, Math.min(0.5, 0.5 * (left - right) / denominator));
+      }
+      const frequency = (candidate.bin + correction) * this.sampleRate / N;
+      if (frequency < minHz || frequency > maxHz) continue;
+      const periodicity = this._periodicityAtFrequency(samples, offset, frequency);
+      const score = candidate.magnitude * periodicity * periodicity;
+      if (!best || score > best.score) {
+        best = { bin: candidate.bin, frequency, magnitude: candidate.magnitude, periodicity, score };
       }
     }
 
-    if (peakBin < 0 || peakMag <= 1e-12) {
-      return this._invalidResult('peak_at_band_edge', {
+    if (!best || best.periodicity < 0.12) {
+      return this._invalidResult('no_periodic_candidate', {
         rms,
-        peakBin,
-        peakMagnitude: peakMag
+        periodicity: best ? best.periodicity : 0,
+        peakMagnitude: best ? best.magnitude : 0
       });
     }
 
-    // Any audible sound is measurable: select its strongest spectral component.
-    // Multiple peaks are normal in speech, music and other complex sounds; they
-    // are not grounds for rejecting the entire frame.
+    const peakBin = best.bin;
+    const peakMag = best.magnitude;
+    const frequency = best.frequency;
+    const periodicity = best.periodicity;
+    const peakToMean = peakMag / Math.max(1e-12, meanMagnitude);
     let secondPeak = 0;
     for (let k = scanMinBin + 1; k < scanMaxBin; k++) {
       if (Math.abs(k - peakBin) <= 2) continue;
@@ -683,28 +731,7 @@ class AudioFrequencyEngine {
         if (value > secondPeak) secondPeak = value;
       }
     }
-
-    const meanMagnitude = magnitudeSum / Math.max(1, binCount);
-    const peakToMean = peakMag / Math.max(1e-12, meanMagnitude);
     const secondaryRatio = secondPeak / Math.max(1e-12, peakMag);
-
-    let correction = 0;
-    // Interpolate only when the peak has neighbours inside the selected band.
-    if (peakBin > scanMinBin && peakBin < scanMaxBin) {
-      const left = Math.log(this.spectrum[peakBin - 1] + 1e-12);
-      const center = Math.log(this.spectrum[peakBin] + 1e-12);
-      const right = Math.log(this.spectrum[peakBin + 1] + 1e-12);
-      const denominator = left - (2 * center) + right;
-      if (Math.abs(denominator) > 1e-12) {
-        correction = 0.5 * (left - right) / denominator;
-      }
-      correction = Math.max(-0.5, Math.min(0.5, correction));
-    }
-
-    const frequency = (peakBin + correction) * this.sampleRate / N;
-    if (!Number.isFinite(frequency) || frequency < minHz || frequency > maxHz) {
-      return this._invalidResult('frequency_out_of_band', { rms, frequency });
-    }
 
     this.invalidWindows = 0;
 
@@ -729,8 +756,8 @@ class AudioFrequencyEngine {
       effectiveMaxHz: this.effectiveMaxHz,
       peakToMean,
       secondaryRatio,
-      confidence: Math.max(0, Math.min(1, (peakToMean - 1) / 12)) *
-        Math.max(0, Math.min(1, 1 - secondaryRatio))
+      periodicity,
+      confidence: periodicity * Math.max(0, Math.min(1, (peakToMean - 1) / 12))
     };
   }
 
