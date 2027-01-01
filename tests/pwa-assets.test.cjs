@@ -27,7 +27,7 @@ test('all local JavaScript and CSS used by the detector page are install-precach
 });
 
 test('the PWA cache version changes with the rebuilt app asset set', () => {
-  assert.match(sw, /diy-gold-detector-raw-v28/);
+  assert.match(sw, /diy-gold-detector-raw-v29/);
 });
 
 test('the new 3D renderer and app stylesheet are precached', () => {
@@ -97,6 +97,9 @@ test('optical HUD is independent and ships three lightweight layouts with shared
   for (const layout of ['architect', 'radar', 'terrain']) assert.ok(opticalHtml.includes('data-layout="' + layout + '"'));
   for (const id of ['hudCameraToggle', 'hudInvert', 'hudTolerance', 'hudSensitivity', 'hudAudioSource']) assert.ok(opticalHtml.includes('id="' + id + '"'));
   assert.ok(opticalHtml.includes('id="hudAlertToggle"'));
+  assert.ok(opticalHtml.includes('id="hudCurrentOverlay"'));
+  assert.ok(opticalHtml.indexOf('id="hudSensitivity"') < opticalHtml.indexOf('id="hudAlertToggle"'));
+  assert.ok(opticalHtml.indexOf('id="hudTolerance"') < opticalHtml.indexOf('id="hudAlertToggle"'));
   assert.match(hud, /function playAlert\(kind\)/);
   assert.match(hud, /if\(a<=t\)\{s\.kind='balanced'/);
   assert.match(hud, /s\.kind!==s\.lastAlertKind/);
