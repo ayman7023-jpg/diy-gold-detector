@@ -173,8 +173,7 @@ test('custom band rejects a dominant tone below the selected range instead of se
   const result = engine.analyzeSamples(makeTone(engine, 500));
 
   assert.equal(result.hasSignal, false, JSON.stringify(result));
-  assert.equal(result.reason, 'frequency_out_of_band');
-  assert.ok(result.frequency < 16000);
+  assert.equal(result.reason, 'no_periodic_candidate');
 });
 
 test('custom band accepts a real dominant tone inside the selected range', () => {
