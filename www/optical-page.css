@@ -30,3 +30,10 @@
 .hud-layout-btn.new-system{border-color:#315d5b;background:rgba(10,24,30,.96)}
 .hud-layout-btn.new-system.active{border-color:#35e69a;background:rgba(8,48,39,.98);box-shadow:inset 0 0 0 1px rgba(53,230,154,.18)}
 @media(max-width:460px){.hud-layout-switch{grid-template-columns:repeat(2,minmax(0,1fr))}.hud-layout-btn.new-system span{font-size:.76rem}}
+
+/* Live frequency and relocated sensitivity/tolerance controls */
+.hud-stage-bottom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center}
+.hud-stage-bottom span{text-align:center;min-width:0;font-variant-numeric:tabular-nums}
+.hud-actions>.hud-panel{flex:1 0 100%;width:100%;margin-top:4px}
+.hud-actions>.hud-button.alert{flex:1 1 100%;width:100%;}
+@media(max-width:460px){.hud-stage-bottom{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.hud-stage-bottom span{padding:5px 3px;font-size:.58rem}.hud-actions>.hud-panel{padding:12px}.hud-actions>.hud-button.alert{flex-basis:100%}}
