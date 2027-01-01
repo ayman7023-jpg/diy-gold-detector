@@ -95,13 +95,13 @@ test('follows a sudden large frequency step immediately', () => {
   assert.ok(Math.abs(changed.frequency - 1600) < 1.0);
 });
 
-test('reports the strongest spectral component of broadband noise without a multiple-tone rejection', () => {
+test('rejects broadband noise when no periodic tone is present', () => {
   const engine = makeEngine(300, 2000);
   const noise = makeTone(engine, 0, { amplitude: 0, noiseAmplitude: 0.08 });
   const result = engine.analyzeSamples(noise);
 
-  assert.equal(result.hasSignal, true, JSON.stringify(result));
-  assert.ok(result.frequency >= 300 && result.frequency <= 2000);
+  assert.equal(result.hasSignal, false, JSON.stringify(result));
+  assert.equal(result.reason, 'no_periodic_candidate');
 });
 
 test('accepts a complex sound and reports its strongest component', () => {
@@ -115,6 +115,18 @@ test('accepts a complex sound and reports its strongest component', () => {
   assert.equal(result.hasSignal, true, JSON.stringify(result));
   assert.ok(Math.abs(result.frequency - 1200) < 1.0,
     'expected strongest component near 1200 Hz, got ' + result.frequency);
+});
+
+
+test('keeps a regular tone when broadband noise is also present', () => {
+  const engine = makeEngine(300, 2000);
+  const result = engine.analyzeSamples(makeTone(engine, 730, {
+    amplitude: 0.28,
+    noiseAmplitude: 0.22
+  }));
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(Math.abs(result.frequency - 730) < 2);
+  assert.ok(result.periodicity >= 0.12);
 });
 
 test('accepts a weak but measurable sound', () => {
@@ -174,16 +186,16 @@ test('custom band accepts a real dominant tone inside the selected range', () =>
   assert.ok(Math.abs(result.frequency - 18000) < 2);
 });
 
-test('custom band does not accept a weak in-band component when a stronger real tone is outside it', () => {
+test('custom band selects the strongest periodic component inside the band even when a stronger tone is outside it', () => {
   const engine = makeEngine(16000, 21000);
   const result = engine.analyzeSamples(makeTone(engine, 500, {
     amplitude: 0.8,
     secondTone: { frequency: 18000, amplitude: 0.15 }
   }));
 
-  assert.equal(result.hasSignal, false, JSON.stringify(result));
-  assert.equal(result.reason, 'frequency_out_of_band');
-  assert.ok(result.frequency < 16000);
+  assert.equal(result.hasSignal, true, JSON.stringify(result));
+  assert.ok(result.frequency >= 16000 && result.frequency <= 21000);
+  assert.ok(Math.abs(result.frequency - 18000) < 2);
 });
 
 test('clears the tracked frequency after repeated invalid windows', () => {
