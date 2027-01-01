@@ -10,7 +10,7 @@ function span(){const value=Number($('hudSensitivity').value);return clamp(Numbe
 function fmt(v,n=2){return Number.isFinite(v)?v.toFixed(n):'--';}
 function status(t){$('hudStatus').textContent=t;}
 function update(){
- $('hudCurrentFrequency').textContent=fmt(s.current,2);$('hudReferenceFrequency').textContent=fmt(s.reference,2);
+ $('hudCurrentFrequency').textContent=fmt(s.current,2);$('hudReferenceFrequency').textContent=fmt(s.reference,2);$('hudCurrentOverlay').textContent='الحالي: '+fmt(s.current,2)+' Hz';
  $('hudDeltaFrequency').textContent=s.delta===null?'--':(s.delta>=0?'+':'')+fmt(s.delta,2);
  $('hudDeltaValue').textContent='Δf = '+(s.delta===null?'--':(s.delta>=0?'+':'')+fmt(s.delta,2))+' Hz';
  $('hudReferenceOverlay').textContent='المرجع: '+fmt(s.reference,2)+' Hz';$('hudDeltaOverlay').textContent='Δf: '+(s.delta===null?'--':fmt(s.delta,2))+' Hz';
