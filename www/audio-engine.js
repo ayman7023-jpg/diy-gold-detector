@@ -689,7 +689,7 @@ class AudioFrequencyEngine {
 
     candidates.sort((a, b) => b.magnitude - a.magnitude);
     const meanMagnitude = magnitudeSum / Math.max(1, binCount);
-    const candidateLimit = Math.min(32, candidates.length);
+    const candidateLimit = Math.min(8, candidates.length);
     let best = null;
     for (let i = 0; i < candidateLimit; i++) {
       const candidate = candidates[i];
@@ -703,7 +703,7 @@ class AudioFrequencyEngine {
       }
       const frequency = (candidate.bin + correction) * this.sampleRate / N;
       if (frequency < minHz || frequency > maxHz) continue;
-      const periodicity = this._periodicityAtFrequency(samples, offset, frequency);
+      const periodicity = this._periodicityAtFrequency(this.analysisBuffer, 0, frequency);
       const score = candidate.magnitude * periodicity * periodicity;
       if (!best || score > best.score) {
         best = { bin: candidate.bin, frequency, magnitude: candidate.magnitude, periodicity, score };
